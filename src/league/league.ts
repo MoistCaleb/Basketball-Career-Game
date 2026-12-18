@@ -1,7 +1,7 @@
 import { CONFIGS, simulateGame } from '../sim/engine';
 import { genTeam, ovr } from '../sim/generate';
 import { Rng } from '../sim/rng';
-import type { GameResult, Level, Team } from '../sim/types';
+import { POSITIONS, type GameResult, type Level, type Player, type Team } from '../sim/types';
 
 export interface Game { id: string; home: string; away: string; seed: number; score?: [number, number]; ot?: boolean }
 export interface Series { id: string; a: string | null; b: string | null; sa?: number; sb?: number; wa: number; wb: number; need: number; games: Game[] }
@@ -41,12 +41,24 @@ function roundRobin(ids: string[]): [string, string][][] {
 }
 const flip = (rs: [string, string][][]) => rs.map(r => r.map(([h, a]) => [a, h] as [string, string]));
 
-export function newLeague(level: Level, seed = Math.floor(Math.random() * 2 ** 31)): League {
+/** Put a player on a team: replaces the weakest bench player at his position, starts if better than the starter. */
+export function insertPlayer(t: Team, p: Player) {
+  const slot = POSITIONS.indexOf(p.pos);
+  let worst = -1;
+  t.players.forEach((q, i) => { if (i >= 5 && q.pos === p.pos && (worst < 0 || ovr(q) < ovr(t.players[worst]))) worst = i; });
+  if (worst < 0) worst = t.players.length - 1;
+  if (t.players.some(q => q.num === p.num)) t.players.find(q => q.num === p.num)!.num = 99 - p.num % 50;
+  t.players[worst] = p;
+  if (ovr(p) > ovr(t.players[slot])) [t.players[slot], t.players[worst]] = [p, t.players[slot]];
+}
+
+export function newLeague(level: Level, seed = Math.floor(Math.random() * 2 ** 31), me?: { player: Player; teamIdx: number }): League {
   const rng = new Rng(seed);
   const n = level === 'pro' ? 30 : level === 'college' ? 80 : 16;
   const used = new Set<string>();
   const spread = level === 'pro' ? [-6, 6] : [-10, 8];
   const teams = Array.from({ length: n }, (_, i) => genTeam(rng, level, rng.int(spread[0], spread[1]), i, used));
+  if (me) insertPlayer(teams[me.teamIdx], structuredClone(me.player));
   const ids = teams.map(t => t.id);
   let confs: Conf[];
   let rounds: [string, string][][] = [];

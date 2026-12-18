@@ -6,6 +6,9 @@ import { Rng } from '../sim/rng';
 import type { GameResult, Level, Team } from '../sim/types';
 import { BoxScore } from './BoxScore';
 import { LeagueView } from './LeagueView';
+import { CareerView } from './CareerView';
+import { CreatePlayer } from './CreatePlayer';
+import { clearCareer, loadCareer, saveCareer, type Career } from '../career/career';
 import { Viewer } from './Viewer';
 
 const LEVELS: Level[] = ['hs', 'college', 'pro'];
@@ -17,10 +20,13 @@ const FORMAT: Record<Level, string> = {
 
 export default function App() {
   const [lg, setLg] = useState<League | null>(() => load());
-  const [screen, setScreen] = useState<'menu' | 'league' | 'lab'>(() => (load() ? 'league' : 'menu'));
+  const [career, setCareer] = useState<Career | null>(() => loadCareer());
+  const [screen, setScreen] = useState<'menu' | 'league' | 'lab' | 'create' | 'career'>(() => (loadCareer() ? 'career' : 'menu'));
   const [confirm, setConfirm] = useState<Level | null>(null);
   if (screen === 'league' && lg) return <LeagueView key={lg.seed} lg={lg} onMenu={() => setScreen('menu')} />;
   if (screen === 'lab') return <SimLab onBack={() => setScreen('menu')} />;
+  if (screen === 'career' && career) return <CareerView key={career.seed} c={career} onMenu={() => setScreen('menu')} />;
+  if (screen === 'create') return <CreatePlayer onBack={() => setScreen('menu')} onDone={c => { saveCareer(c); setCareer(c); setScreen('career'); }} />;
   const start = (l: Level) => {
     if (lg && confirm !== l) { setConfirm(l); return; } // second tap confirms replacing the save
     const n = newLeague(l); save(n); setLg(n); setConfirm(null); setScreen('league');
@@ -28,8 +34,12 @@ export default function App() {
   return (
     <main className="lab menu">
       <h1>Basketball Career</h1>
-      {lg && <button className="primary big" onClick={() => setScreen('league')}>Continue {LEVEL_NAME[lg.level]} league</button>}
-      <h2>New league</h2>
+      {career && <button className="primary big" onClick={() => setScreen('career')}>Continue career · {career.player.name}</button>}
+      <button className={career ? 'card pick' : 'primary big'} onClick={() => setScreen('create')}>
+        <b>New career</b>{career && <small>Starting one replaces your current career</small>}
+      </button>
+      <h2>Quick league</h2>
+      {lg && <button className="card pick" onClick={() => setScreen('league')}><b>Continue {LEVEL_NAME[lg.level]} league</b></button>}
       {LEVELS.map(l => (
         <button key={l} className="card pick" onClick={() => start(l)}>
           <b>{LEVEL_NAME[l]}</b><small>{confirm === l ? 'Tap again to replace your current league' : FORMAT[l]}</small>
@@ -37,7 +47,8 @@ export default function App() {
       ))}
       <div className="actions">
         <button className="ghost" onClick={() => setScreen('lab')}>Sim Lab</button>
-        {lg && <button className="ghost" onClick={() => { clearSave(); setLg(null); }}>Delete save</button>}
+        {lg && <button className="ghost" onClick={() => { clearSave(); setLg(null); }}>Delete league</button>}
+        {career && <button className="ghost" onClick={() => { clearCareer(); setCareer(null); }}>Delete career</button>}
       </div>
     </main>
   );

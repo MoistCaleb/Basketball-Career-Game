@@ -8,19 +8,26 @@ import {
 import { BoxScore } from './BoxScore';
 import { Viewer } from './Viewer';
 
-type Tab = 'games' | 'standings' | 'playoffs' | 'leaders';
+type Tab = 'me' | 'games' | 'standings' | 'playoffs' | 'leaders';
 const tick = () => new Promise(r => setTimeout(r, 0));
 
-export function LeagueView({ lg, onMenu }: { lg: League; onMenu: () => void }) {
+export interface CareerHooks {
+  teamId: string; title: string; subtitle: string;
+  tab: { label: string; render: () => React.ReactNode };
+  endPanel: () => React.ReactNode; persist: () => void;
+}
+
+export function LeagueView({ lg, onMenu, career }: { lg: League; onMenu: () => void; career?: CareerHooks }) {
   const [, setV] = useState(0);
-  const refresh = () => { save(lg); setV(v => v + 1); };
-  const [tab, setTab] = useState<Tab>(lg.phase === 'regular' ? 'games' : 'playoffs');
+  const refresh = () => { (career ? career.persist() : save(lg)); setV(v => v + 1); };
+  const [tab, setTab] = useState<Tab>(career ? 'me' : lg.phase === 'regular' ? 'games' : 'playoffs');
   const [busy, setBusy] = useState<string | null>(null);
   const [watch, setWatch] = useState<GameResult | null>(null);
   const [box, setBox] = useState<GameResult | null>(null);
   const [lastDay, setLastDay] = useState<Game[]>([]);
 
-  const today = todayGames(lg);
+  const mine = (g: Game) => !!career && (g.home === career.teamId || g.away === career.teamId);
+  const today = todayGames(lg).sort((a, b) => Number(mine(b.game)) - Number(mine(a.game)));
   const run = async (label: string, stop: () => boolean) => {
     setBusy(label);
     let played: Game[] = [];
@@ -54,7 +61,7 @@ export function LeagueView({ lg, onMenu }: { lg: League; onMenu: () => void }) {
   return (
     <main className="lab league">
       <header className="lghead">
-        <div><h1>{LEVEL_NAME[lg.level]} League</h1><small>Season {lg.year} · {busy ?? phaseLabel(lg)}</small></div>
+        <div><h1>{career?.title ?? `${LEVEL_NAME[lg.level]} League`}</h1><small>{career ? `${career.subtitle} · ` : `Season ${lg.year} · `}{busy ?? phaseLabel(lg)}</small></div>
         <button className="ghost" onClick={onMenu}>Menu</button>
       </header>
       {lg.phase !== 'done' && (
@@ -67,16 +74,17 @@ export function LeagueView({ lg, onMenu }: { lg: League; onMenu: () => void }) {
           {lg.phase === 'regular' && pendingToday.length === 0 && <button onClick={() => { advance(lg); refresh(); }}>Next day</button>}
         </div>
       )}
+      {lg.phase === 'done' && career?.endPanel()}
       {lg.phase === 'done' && lg.champ && <div className="champ"><span className="dot" style={{ background: team(lg, lg.champ).color }} />{team(lg, lg.champ).name} win the title</div>}
       <div className="seg tabs">
-        {(['games', 'standings', 'playoffs', 'leaders'] as Tab[]).map(t => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>)}
+        {((career ? ['me'] : []).concat(['games', 'standings', 'playoffs', 'leaders']) as Tab[]).map(t => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'me' ? career!.tab.label : t[0].toUpperCase() + t.slice(1)}</button>)}
       </div>
 
       {tab === 'games' && (
         <section className="list">
           {today.length > 0 && <h2>Today</h2>}
           {today.map(item => (
-            <GameRow key={item.game.id} lg={lg} g={item.game} note={item.series ? seriesNote(lg, item.series) : undefined}
+            <GameRow key={item.game.id} lg={lg} g={item.game} mine={mine(item.game)} note={item.series ? seriesNote(lg, item.series) : undefined}
               action={item.game.score ? <button onClick={() => openBox(item.game)}>Box</button> : <button className="primary sm" onClick={() => watchGame(item)}>Watch</button>} />
           ))}
           {lastDay.length > 0 && <h2>Last results</h2>}
@@ -84,7 +92,8 @@ export function LeagueView({ lg, onMenu }: { lg: League; onMenu: () => void }) {
           {!today.length && !lastDay.length && <p className="dim">No games today.</p>}
         </section>
       )}
-      {tab === 'standings' && <Standings lg={lg} />}
+      {tab === 'me' && career?.tab.render()}
+      {tab === 'standings' && <Standings lg={lg} mine={career?.teamId} />}
       {tab === 'playoffs' && (lg.brackets.length ? lg.brackets.slice().reverse().map(b => <BracketView key={b.id} lg={lg} b={b} onBox={openBox} />) : <p className="dim">Postseason starts after the regular season.</p>)}
       {tab === 'leaders' && <Leaders lg={lg} />}
     </main>
@@ -97,11 +106,11 @@ function seriesNote(lg: League, s: { a: string | null; b: string | null; wa: num
   return s.wa === s.wb ? `Series tied ${s.wa}-${s.wb}` : s.wa > s.wb ? `${A} leads ${s.wa}-${s.wb}` : `${B} leads ${s.wb}-${s.wa}`;
 }
 
-function GameRow({ lg, g, action, note }: { lg: League; g: Game; action: React.ReactNode; note?: string }) {
+function GameRow({ lg, g, action, note, mine }: { lg: League; g: Game; action: React.ReactNode; note?: string; mine?: boolean }) {
   const h = team(lg, g.home), a = team(lg, g.away), rec = (id: string) => `${lg.rec[id].w}-${lg.rec[id].l}`;
   const won = (k: number) => g.score && g.score[k] > g.score[1 - k];
   return (
-    <div className="grow">
+    <div className={mine ? 'grow mine' : 'grow'}>
       <div className="gteams">
         <div className={won(1) ? 'w' : ''}><span className="dot" style={{ background: a.color }} />{a.name} <small>{rec(a.id)}</small><b>{g.score?.[1] ?? ''}</b></div>
         <div className={won(0) ? 'w' : ''}><span className="dot" style={{ background: h.color }} />{h.name} <small>{rec(h.id)}</small><b>{g.score?.[0] ?? ''}</b></div>
@@ -112,7 +121,7 @@ function GameRow({ lg, g, action, note }: { lg: League; g: Game; action: React.R
   );
 }
 
-function Standings({ lg }: { lg: League }) {
+function Standings({ lg, mine }: { lg: League; mine?: string }) {
   const cut = lg.level === 'pro' ? 8 : 4;
   return (
     <section className="stand">
@@ -125,7 +134,7 @@ function Standings({ lg }: { lg: League }) {
               const r = lg.rec[id], t = team(lg, id), gp = r.w + r.l;
               const gb = ((lead.w - r.w) + (r.l - lead.l)) / 2;
               return (
-                <tr key={id} className={lg.level !== 'college' && i === cut - 1 ? 'cut' : ''}>
+                <tr key={id} className={[lg.level !== 'college' && i === cut - 1 ? 'cut' : '', id === mine ? 'mine' : ''].join(' ')}>
                   <td className="name"><span className="rank">{i + 1}</span><span className="dot" style={{ background: t.color }} />{t.name}</td>
                   <td>{r.w}</td><td>{r.l}</td><td>{gp ? (r.w / gp).toFixed(3).replace(/^0/, '') : '.000'}</td><td>{gb ? gb.toFixed(1) : '–'}</td>
                   <td>{r.cw}-{r.cl}</td><td className={r.pf - r.pa >= 0 ? 'pos' : 'neg'}>{r.pf - r.pa > 0 ? '+' : ''}{gp ? ((r.pf - r.pa) / gp).toFixed(1) : '0'}</td>
