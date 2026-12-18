@@ -206,7 +206,9 @@ const join = (w: World, p: WPlayer, t: WTeam) => {
 const del = (w: World, id: string) => { remove(w, id); delete w.players[id]; };
 
 /** meAdj: combine result for the user's draft stock; meBoost: per-team bumps from workouts. */
-export interface OffseasonOpts { me?: string; meDeclares?: boolean; keepMe?: boolean; meAdj?: number; meBoost?: Record<string, number> }
+/** The user's front-office job: their team skips AI decisions they control. */
+export interface GmOpts { team: string; role: 'coach' | 'gm'; keep: string[]; board: string[] }
+export interface OffseasonOpts { me?: string; meDeclares?: boolean; keepMe?: boolean; meAdj?: number; meBoost?: Record<string, number>; gm?: GmOpts }
 export interface OffseasonResult { draft: { pick: number; id: string; team: string }[]; news: string[] }
 
 /** The whole basketball world moves forward one year. The user's player is never moved automatically. */
@@ -215,6 +217,7 @@ export function offseason(w: World, rng: Rng, o: OffseasonOpts = {}): OffseasonR
   const news: string[] = [];
   const log = (s: string) => { news.push(s); w.log.unshift([w.year, s]); };
   const all = Object.values(w.players);
+  const gmTeam = o.gm?.role === 'gm' ? o.gm.team : undefined;
   const proTeams = w.teams.pro;
 
   // contracts run down one year
@@ -251,6 +254,11 @@ export function offseason(w: World, rng: Rng, o: OffseasonOpts = {}): OffseasonR
   for (const t of proTeams) for (const p of playersOf(w, t)) {
     if (p.id === me || !p.c || p.c.yrs > 0) continue;
     const ask = F.marketValue(w.cba, ovr(p), p.age, p.yos);
+    if (gmTeam === t.id) {
+      if (o.gm!.keep.includes(p.id)) { p.c = { amt: ask, yrs: F.contractYears(p.age, ovr(p), rng), kind: F.kindFor(w.cba, ask, p.yos) }; log(`${t.name} re-sign ${p.name}: ${p.c.yrs} yrs, ${F.money(ask)}/yr.`); }
+      else { remove(w, p.id); delete p.c; w.fa.push(p.id); }
+      continue;
+    }
     if (ovr(p) >= 77 && p.age <= 33 && rng.chance(ovr(p) >= 85 ? 0.8 : 0.6) && payroll(w, t) + ask <= F.taxLine(w.cba) * t.spend) {
       const amt = ask * rng.range(0.95, 1.08);
       p.c = { amt, yrs: F.contractYears(p.age, ovr(p), rng), kind: F.kindFor(w.cba, amt, p.yos) };
@@ -271,7 +279,8 @@ export function offseason(w: World, rng: Rng, o: OffseasonOpts = {}): OffseasonR
     // a team that loved the user's workout may reach for him
     const mi = board.findIndex(x => x.p.id === me);
     const reach = mi > 0 && board[mi].s + (o.meBoost?.[t.id] ?? 0) >= board[0].s;
-    const { p } = reach ? board.splice(mi, 1)[0] : board.shift()!;
+    const want = gmTeam === t.id ? o.gm!.board.map(id => board.findIndex(x => x.p.id === id)).find(i => i >= 0) : undefined;
+    const { p } = want !== undefined ? board.splice(want, 1)[0] : reach ? board.splice(mi, 1)[0] : board.shift()!;
     join(w, p, t);
     p.lv = 'pro'; p.yos = 0; p.dr = [w.year, pick];
     const amt = F.rookieScale(w.cba, pick);
@@ -288,9 +297,10 @@ export function offseason(w: World, rng: Rng, o: OffseasonOpts = {}): OffseasonR
   }
 
   // free agency
-  freeAgency(w, rng, me, log);
+  freeAgency(w, rng, me, log, gmTeam);
   // coaching carousel: losing gets you fired, old coaches retire
   for (const lv of ['pro', 'college'] as Level[]) for (const t of w.teams[lv]) {
+    if (t.id === o.gm?.team) { if (t.coach) t.coach.age++; continue; }
     const c = t.coach ??= genCoach(rng, w.year);
     c.age++;
     const last = t.hist?.at(-1), pct = last ? last[1] / Math.max(1, last[1] + last[2]) : 0.5;
@@ -302,7 +312,7 @@ export function offseason(w: World, rng: Rng, o: OffseasonOpts = {}): OffseasonR
     }
   }
   // summer trades
-  const trades = tradeWindow(w, rng, { me, max: 7 });
+  const trades = tradeWindow(w, rng, { me, max: 7, skip: gmTeam });
   fillRosters(w, rng, me);
   if (trades.length) news.push(`${trades.length} trade${trades.length > 1 ? 's' : ''} this summer.`);
 
@@ -339,7 +349,7 @@ export function offseason(w: World, rng: Rng, o: OffseasonOpts = {}): OffseasonR
 }
 
 /** Open market: best players first; cap space, the mid-level exception, or the minimum. */
-export function freeAgency(w: World, rng: Rng, me: string, log: (s: string) => void) {
+export function freeAgency(w: World, rng: Rng, me: string, log: (s: string) => void, skip?: string) {
   const cba = w.cba;
   const usedMle = new Set<string>();
   const winPct = new Map((w.last.pro ?? []).map((id, i, a) => [id, 1 - i / Math.max(1, a.length - 1)]));
@@ -349,7 +359,7 @@ export function freeAgency(w: World, rng: Rng, me: string, log: (s: string) => v
     let best: { t: WTeam; amt: number; kind: F.Contract['kind']; v: number } | null = null;
     for (const t of w.teams.pro) {
       const n = t.roster.length;
-      if (n >= 15) continue;
+      if (n >= 15 || t.id === skip) continue;
       const space = cba.cap - payroll(w, t);
       const worst = Math.min(...playersOf(w, t).map(ovr));
       let amt = 0, kind: F.Contract['kind'] = 'std';
@@ -370,7 +380,7 @@ export function freeAgency(w: World, rng: Rng, me: string, log: (s: string) => v
   // cut down to 15: cheap, low-value players go first (big contracts are kept)
   for (const t of w.teams.pro) {
     const val = (p: WPlayer) => ovr(p) + Math.max(0, p.pot - ovr(p)) * (p.age <= 23 ? 0.4 : 0) + ((p.c?.amt ?? 0) > F.minSalary(cba, 0) * 2.5 ? 50 : 0);
-    while (t.roster.length > 15) {
+    while (t.roster.length > 15 && t.id !== skip) {
       const cut = playersOf(w, t).filter(p => p.id !== me).sort((a, b) => val(a) - val(b))[0];
       remove(w, cut.id); delete cut.c; w.fa.push(cut.id);
     }

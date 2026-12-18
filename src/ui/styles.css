@@ -249,3 +249,8 @@ button.on { border-color: var(--accent); color: var(--accent); }
 .search { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; }
 .linkbtn.fill { text-align: left; }
 .hist.cmp td, .hist.cmp th { text-align: center; } .hist.cmp td.name, .hist.cmp th.name { text-align: right; }
+.slider { display: grid; gap: 4px; } .slider span { display: flex; justify-content: space-between; } .slider input { width: 100%; accent-color: var(--accent); }
+.rot { display: grid; grid-template-columns: 22px 1fr auto 36px 36px; align-items: center; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.rot small { white-space: nowrap; } .rot button { padding: 4px 0; }
+.cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .cols2 .grow { padding: 8px; gap: 6px; } .cols2 small { font-size: 11px; }
+.chkrow.on { border-color: var(--accent); } .chkrow input { accent-color: var(--accent); }

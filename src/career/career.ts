@@ -1,4 +1,5 @@
 import * as Life from './life';
+import * as J from './job';
 import { intlTournament, myIntl, summerLeague, INTL_EVERY, type SummerReport } from '../world/events';
 import { genPlayer, ovr } from '../sim/generate';
 import { Rng } from '../sim/rng';
@@ -32,7 +33,7 @@ export interface CreateInput { first: string; last: string; num: number; pos: Po
 
 export interface SeasonLine { season: number; age: number; level: Level; team: string; color: string; gp: number; min: number; pts: number; reb: number; ast: number; ovr: number; rec: string; result: string }
 
-export type Step = 'season' | 'recruit' | 'collegeChoice' | 'draft' | 'combine' | 'proChoice' | 'freeAgent' | 'ineligible' | 'retired';
+export type Step = 'season' | 'recruit' | 'collegeChoice' | 'draft' | 'combine' | 'proChoice' | 'freeAgent' | 'ineligible' | 'retired' | 'job' | 'jobOff';
 export interface FaOffer { team: string; name: string; color: string; amt: number; yrs: number; kind: F.Contract['kind']; role: string }
 export interface Career {
   v: 2; seed: number; season: number; world: World; earnings: number;
@@ -45,6 +46,7 @@ export interface Career {
   /** every game the user played, by season */ logs?: { season: number; lv: Level; team: string; rows: LogRow[] }[];
   combine?: Combine; workouts?: ReturnType<typeof workout>[]; wing?: number;
   life?: Life.Life;
+  job?: J.Job; jobOffers?: J.JobOffer[]; pastJobs?: J.Job[];
   /** summer league and international reports */ summer?: SummerReport[];
   /** 0-100 */ morale?: number; trust?: number; tradeReq?: boolean;
   nextSeed?: number;
@@ -111,6 +113,7 @@ export const myTeam = (c: Career) => c.league.teams[c.teamIdx];
 export const myWTeam = (c: Career): WTeam | undefined => c.player.team ? c.world.teams[c.player.lv ?? c.level].find(t => t.id === c.player.team) : undefined;
 const YEAR = ['Freshman', 'Sophomore', 'Junior', 'Senior'];
 export function stageLabel(c: Career) {
+  if (c.job) return `${J.ROLE[c.job.role]} · Year ${c.job.recs.length + (c.step === 'job' ? 1 : 0)}`;
   if (c.step === 'retired') return 'Retired';
   if (c.level === 'pro') return `Pro · Year ${c.yearAtLevel}`;
   return `${c.level === 'hs' ? 'High school' : 'College'} · ${YEAR[c.yearAtLevel - 1]}`;
@@ -165,6 +168,11 @@ export async function simOtherLeagues(c: Career, onProgress?: (f: number) => voi
 
 /** Close out the season: log it, develop, age, and decide the next step. Call simOtherLeagues first. */
 export function finishSeason(c: Career) {
+  if (c.job) {
+    J.finishJobSeason(c);
+    if (c.world.year % INTL_EVERY === 0) { intlTournament(c.world, (c.seed ^ (c.world.year * 977)) >>> 0, false); c.news.unshift(c.world.log[0][1]); }
+    return;
+  }
   const lg = c.league, t = myTeam(c), s = lg.stats['me'], r = lg.rec[t.id];
   const rng = new Rng(c.seed + c.season * 101);
   if (lg.log?.length) (c.logs ??= []).push({ season: c.season, lv: c.level, team: t.abbr, rows: lg.log });
@@ -212,7 +220,8 @@ export function finishSeason(c: Career) {
 function worldYear(c: Career, meDeclares = false) {
   const before = c.player.team;
   const meBoost = Object.fromEntries((c.workouts ?? []).map(x => [x.team, x.boost]));
-  const res = worldOffseason(c.world, new Rng((c.seed ^ (c.world.year * 2654435761)) >>> 0), { me: 'me', meDeclares, meAdj: c.combine?.delta, meBoost });
+  const j = c.job;
+  const res = worldOffseason(c.world, new Rng((c.seed ^ (c.world.year * 2654435761)) >>> 0), { me: 'me', meDeclares, meAdj: c.combine?.delta, meBoost, gm: j && { team: j.team, role: j.role, keep: j.keep, board: j.board } });
   const draftNews = res.draft.slice(0, 3).map(d => `Pick ${d.pick}: ${c.world.players[d.id]?.name} to the ${c.world.teams.pro.find(t => t.id === d.team)?.name}.`);
   c.news.unshift(...res.news.slice(-1), ...draftNews);
   if (before && c.player.lv === 'pro' && c.player.team && before !== c.player.team) c.news.unshift(`You've been traded to the ${c.world.teams.pro.find(t => t.id === c.player.team)!.name}.`);
@@ -265,6 +274,7 @@ function summer(c: Career) {
 
 /** After each sim day: develop, roll injuries, sync the league copy of the player. */
 export function afterDay(c: Career, played: Game[]) {
+  if (c.job) return J.jobAfterDay(c, played);
   const lg = c.league, t = myTeam(c);
   const teamPlayed = played.some(g => g.home === t.id || g.away === t.id);
   const games = lg.days.length;
@@ -505,6 +515,22 @@ export function signOffer(c: Career, team: string, ntc = false) {
   startSeason(c, 'pro', idxOf(c, 'pro', team), c.yearAtLevel + 1);
 }
 
+/** Take a coaching or front-office job: the world moves into the next year and the season starts. */
+export function acceptJob(c: Career, i: number) {
+  J.takeJob(c, c.jobOffers![i]);
+  jobNextSeason(c);
+}
+export function jobNextSeason(c: Career) {
+  const j = c.job!;
+  worldYear(c);
+  if (j.role === 'gm') j.mle = undefined;
+  const news: string[] = [];
+  Life.payday(lifeOf(c), j.salary, new Rng((c.seed + c.season * 7717) >>> 0), 'pro', Life.marketOf(J.jobTeam(c)), c.season + 1, news);
+  c.earnings += j.salary;
+  c.news.unshift(...news.reverse());
+  J.startJobSeason(c, (c.seed + (c.season + 1) * 7919) >>> 0);
+}
+
 export function retire(c: Career, msg?: string) {
   c.step = 'retired';
   moveMe(c, null);
@@ -512,6 +538,10 @@ export function retire(c: Career, msg?: string) {
   c.news.unshift(msg ?? `${c.player.name} retires after ${c.history.filter(h => h.level === 'pro').length} pro seasons.`);
   if (considerHof(c.world, c.player)) c.news.unshift('Elected to the Hall of Fame!');
   else if (hofScore(c.player) > HOF_LINE * 0.6) c.news.unshift('Falls short of the Hall of Fame.');
+  if (c.history.some(h => h.level === 'pro')) {
+    c.jobOffers = J.jobOffers(c, (c.seed + c.season * 17) >>> 0);
+    if (c.jobOffers.length) c.news.unshift(`${c.jobOffers.length} teams want you in their organization.`);
+  }
 }
 
 export const contractLabel = (c: Career) => {

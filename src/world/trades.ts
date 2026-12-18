@@ -97,7 +97,7 @@ function fixRoster(w: World, t: WTeam, me: string, news: string[]) {
   }
 }
 
-export interface TradeOpts { me?: string; lg?: League; attempts?: number; max?: number; deadline?: boolean; noTradeMe?: boolean }
+export interface TradeOpts { me?: string; lg?: League; attempts?: number; max?: number; deadline?: boolean; noTradeMe?: boolean; skip?: string }
 
 /** Run a trade window. Returns the trades made (and logs them). Rosters in `lg` are updated for deadline deals. */
 export function tradeWindow(w: World, rng: Rng, o: TradeOpts = {}): Trade[] {
@@ -118,7 +118,7 @@ export function tradeWindow(w: World, rng: Rng, o: TradeOpts = {}): Trade[] {
 
   for (let n = 0; n < (o.attempts ?? 120) && done.length < (o.max ?? 8); n++) {
     const A = pro[rng.int(0, pro.length - 1)], B = pro[rng.int(0, pro.length - 1)];
-    if (A === B) continue;
+    if (A === B || A.id === o.skip || B.id === o.skip) continue;
     const ma = modes.get(A.id)!, mb = modes.get(B.id)!;
     // A shops one of its top players
     const shop = playersOf(w, A).filter(tradable).sort((a, b) => ovr(b) - ovr(a)).slice(0, 10);
@@ -200,4 +200,38 @@ export function forceTrade(w: World, rng: Rng, id: string, lg?: League): WTeam |
   if (lg) for (const wt of [A, B]) { const lt = lg.teams.find(x => x.id === wt.id); if (lt) lt.players = depth(w, wt); }
   (w.trades ??= []).push({ y: w.year, a: A.id, b: B.id, aGets: [], bGets: [id] });
   return B;
+}
+
+/** A trade the user's front office proposes. Asset keys: player ids, or `pick:y:r:orig`. */
+export const pickKey = (p: Pick) => `pick:${p.y}:${p.r}:${p.orig}`;
+const assetOf = (w: World, k: string): Asset | undefined => (k.startsWith('pick:') ? w.picks?.find(p => pickKey(p) === k) : w.players[k]);
+export function evalTrade(w: World, mine: WTeam, other: WTeam, give: string[], get: string[]) {
+  ensurePicks(w);
+  const g = give.map(k => assetOf(w, k)).filter(Boolean) as Asset[], r = get.map(k => assetOf(w, k)).filter(Boolean) as Asset[];
+  const mode = teamModes(w).get(other.id) ?? 'middle';
+  const v = (a: Asset) => (isPick(a) ? pickWorth(w, a, mode) : worth(w, a, mode));
+  const gain = g.reduce((a, x) => a + v(x), 0) - r.reduce((a, x) => a + v(x), 0);
+  const gp = g.filter((a): a is WPlayer => !isPick(a)), rp = r.filter((a): a is WPlayer => !isPick(a));
+  const blocked = [...gp, ...rp].find(p => p.c?.ntc || p.c?.kind === 'two-way');
+  const why = !g.length || !r.length ? 'Pick something to send and something to get.'
+    : blocked ? `${blocked.name} can't be traded.`
+    : !capOk(w, mine, gp, rp) ? 'Your side breaks the cap: match salaries within 125%.'
+    : !capOk(w, other, rp, gp) ? `The ${other.name} can't take on that salary.`
+    : other.roster.length - rp.length + gp.length > 15 ? `The ${other.name} don't have roster room.`
+    : gain < 6 ? `The ${other.name} say no. ${gain < -60 ? 'Not close.' : 'They want a little more.'}` : '';
+  return { ok: !why, why: why || `The ${other.name} accept.`, gain, mode };
+}
+export function execTrade(w: World, mine: WTeam, other: WTeam, give: string[], get: string[], lg?: League) {
+  const e = evalTrade(w, mine, other, give, get);
+  if (!e.ok) return e;
+  const name = (ks: string[]) => ks.map(k => { const a = assetOf(w, k)!; return isPick(a) ? pickLabel(w, a) : a.name; }).join(' and ');
+  w.log.unshift([w.year, `Trade: ${mine.name} get ${name(get)} from ${other.name} for ${name(give)}.`]);
+  for (const k of give) { const a = assetOf(w, k)!; if (isPick(a)) a.own = other.id; else move(w, a, other); }
+  for (const k of get) { const a = assetOf(w, k)!; if (isPick(a)) a.own = mine.id; else move(w, a, mine); }
+  (w.trades ??= []).push({ y: w.year, a: mine.id, b: other.id, aGets: get, bGets: give });
+  const news: string[] = [];
+  fixRoster(w, other, 'me', news);
+  for (const s of news) w.log.unshift([w.year, s]);
+  if (lg) for (const wt of [mine, other]) { const lt = lg.teams.find(x => x.id === wt.id); if (lt) lt.players = depth(w, wt); }
+  return e;
 }

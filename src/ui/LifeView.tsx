@@ -13,7 +13,7 @@ export function LifeView({ c, onChange }: { c: Career; onChange: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   const act = (f: () => string | null | void) => { setErr(f() || null); onChange(); };
   const pro = c.level === 'pro' && c.step !== 'retired';
-  const salary = pro ? c.player.c?.amt ?? 0 : 0;
+  const salary = c.job ? c.job.salary : pro ? c.player.c?.amt ?? 0 : 0;
   const ends = l.deals.reduce((a, d) => a + d.amt, 0);
   const fee = AGENTS[l.agent].fee;
   const net = (salary * (1 - fee) + ends * (1 - fee * 2)) * (1 - TAX);

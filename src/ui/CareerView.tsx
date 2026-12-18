@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import { phaseLabel, standings, confOf, type Game } from '../league/league';
 import {
-  afterDay, startBackgroundSim, goToCombine, doWorkout, careerTotals, chooseCollege, contractLabel, enterDraft, extensionOffer, ntcEligible, requestTrade, signExtension, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, signOffer, signTwoWay, simOtherLeagues, stageLabel, type Career,
+  afterDay, acceptJob, jobNextSeason, startBackgroundSim, goToCombine, doWorkout, careerTotals, chooseCollege, contractLabel, enterDraft, extensionOffer, ntcEligible, requestTrade, signExtension, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, signOffer, signTwoWay, simOtherLeagues, stageLabel, type Career,
 } from '../career/career';
 import { money } from '../world/finance';
 import { WorldView } from './WorldView';
 import { ovr } from '../sim/generate';
 import { Champ, GameItem, GameRow, SeasonTab, SimBar, useSeason, type SeasonSub } from './LeagueView';
 import { LifeView } from './LifeView';
+import { JobOffseason, JobPanel } from './JobView';
+import { quitJob, ROLE } from '../career/job';
 import { PlayerCard, type PlayerSub } from './PlayerCard';
 import { leagueNav, type LeagueNav } from './WorldView';
 import { bigBoard, classRankings, mockDraft } from '../world/prospects';
@@ -33,7 +35,7 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   const openPlayer = (id: string) => { setLnav({ ...leagueNav(c.world.players[id]?.lv ?? c.level), pid: id }); setSec('league'); };
   useEffect(() => { if (c.step === 'season') startBackgroundSim(c); }, [c, c.season, c.step]);
   const act = (f: (c: Career) => void) => { f(c); saveCareer(c); setV(v => v + 1); setSec('home'); };
-  const S = useSeason(c.league, { mine: c.player.team ?? undefined, persist: () => saveCareer(c), afterDay: played => afterDay(c, played) });
+  const S = useSeason(c.league, { mine: c.job?.team ?? c.player.team ?? undefined, persist: () => saveCareer(c), afterDay: played => afterDay(c, played) });
   const endSeason = async () => {
     setProg(0);
     await simOtherLeagues(c, setProg);
@@ -47,10 +49,15 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
     return score >= 70 ? 'Lottery pick' : score >= 66 ? 'First round' : score >= 62 ? 'Second round' : 'Likely undrafted';
   };
   let panel: React.ReactNode = null;
-  if (c.step === 'season') panel = (
+  if (c.step === 'season' || c.step === 'job') panel = (
     <div className="card col endp"><h3>Season over</h3><p className="dim">The rest of the basketball world finishes its season, then the offseason begins.</p>
       {prog === null ? <button className="primary" onClick={endSeason}>Continue to offseason</button>
         : <div className="prog"><em style={{ width: `${Math.round(prog * 100)}%` }} /><small>Simulating other leagues · {Math.round(prog * 100)}%</small></div>}</div>
+  );
+  else if (c.step === 'jobOff') panel = (
+    <div className="card col endp"><h3>Offseason</h3>
+      <JobOffseason c={c} onChange={() => { saveCareer(c); setV(v => v + 1); }} />
+      <div className="actions"><button className="primary" onClick={() => act(jobNextSeason)}>Start next season</button><button onClick={() => act(quitJob)}>Step down</button></div></div>
   );
   else if (c.step === 'recruit') panel = (
     <div className="card col endp"><h3>College offers</h3><p className="dim">Pick where to play. Your role depends on who is already there.</p>
@@ -130,8 +137,8 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   if (sec === 'player') body = <PlayerCard c={c} view={psub} setView={setPsub} onPlayer={openPlayer} onChange={() => { saveCareer(c); setV(v => v + 1); }} />;
   else if (sec === 'season' && !retired) body = <SeasonTab s={S} sub={ssub} setSub={setSsub} onPlayer={openPlayer} />;
   else if (sec === 'life') body = <LifeView c={c} onChange={() => { saveCareer(c); setV(v => v + 1); }} />;
-  else if (sec === 'league') body = <WorldView w={c.world} myTeam={c.player.team ?? undefined} level={c.level} live={c.league} nav={lnav} setNav={setLnav} />;
-  else body = retired ? <RetiredHome c={c} /> : <Home c={c} S={S} teamId={me} panel={decision ? panel : null} go={setSec} />;
+  else if (sec === 'league') body = <WorldView w={c.world} myTeam={c.job?.team ?? c.player.team ?? undefined} level={c.level} live={c.league} nav={lnav} setNav={setLnav} />;
+  else body = retired ? <RetiredHome c={c} act={act} /> : <Home c={c} S={S} teamId={me} panel={decision ? panel : null} go={setSec} bump={() => { saveCareer(c); setV(v => v + 1); }} />;
 
   return (
     <main className="shell">
@@ -154,7 +161,7 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
 }
 
 /** Home: what needs your attention, your team, your line, the news. */
-function Home({ c, S, teamId, panel, go }: { c: Career; S: ReturnType<typeof useSeason>; teamId: string; panel: React.ReactNode; go: (s: Section) => void }) {
+function Home({ c, S, teamId, panel, go, bump }: { c: Career; S: ReturnType<typeof useSeason>; teamId: string; panel: React.ReactNode; go: (s: Section) => void; bump: () => void }) {
   const lg = c.league, t = lg.teams.find(x => x.id === teamId)!, r = lg.rec[teamId];
   const conf = confOf(lg, teamId), rank = standings(lg, conf.teams).indexOf(teamId) + 1;
   const mineToday = S.today.filter(x => S.mine(x.game));
@@ -172,10 +179,10 @@ function Home({ c, S, teamId, panel, go }: { c: Career; S: ReturnType<typeof use
           : lg.phase !== 'done' && <small className="dim">No game today.</small>}
         {recent && !mineToday.some(x => x.game === recent) && <><small className="dim">Last game</small><GameRow lg={lg} g={recent} mine action={<button onClick={() => S.openBox(recent)}>Box</button>} /></>}
       </div>
-      <button className="card pick" onClick={() => go('player')}>
+      {c.job ? <JobPanel c={c} onChange={bump} /> : <button className="card pick" onClick={() => go('player')}>
         <div className="teamline"><span className="ovrchip">{ovr(c.player)}</span><b>{c.player.name}</b><span className="dim">Morale {Math.round(c.morale ?? 60)} · Trust {Math.round(c.trust ?? 50)}</span></div>
         <small>{line}{c.dev.injury ? ` · Injured (${c.dev.injury.name})` : ''}</small>
-      </button>
+      </button>}
       <Outlook c={c} />
       {c.summer?.filter(r => r.s === c.season).map(r => (
         <div key={r.kind} className="card col"><small className="dim">{r.kind === 'sl' ? 'Summer league' : 'International tournament'}</small>
@@ -203,12 +210,21 @@ function Outlook({ c }: { c: Career }) {
   return null;
 }
 
-function RetiredHome({ c }: { c: Career }) {
+function RetiredHome({ c, act }: { c: Career; act: (f: (c: Career) => void) => void }) {
   const all = careerTotals(c), pro = careerTotals(c, 'pro');
   return (
     <section className="section">
       <div className="champ">{pro.seasons} pro seasons · {pro.pts.toFixed(1)} PPG · {all.titles} title{all.titles === 1 ? '' : 's'}{c.player.hof ? ' · Hall of Fame' : ''}</div>
       {c.earnings > 0 && <p className="dim">Career earnings {money(c.earnings)}</p>}
+      {!!c.jobOffers?.length && <div className="card col endp"><h3>Job offers</h3><p className="dim">Run a team from the bench or the front office. Expectations follow the roster.</p>
+        {c.jobOffers.map((o, i) => (
+          <button key={o.team + o.role} className="grow pickrow" onClick={() => act(x => acceptJob(x, i))}>
+            <span className="dot" style={{ background: o.color }} /><div className="gteams"><b>{ROLE[o.role]} · {o.name}</b><small>{o.yrs} yrs · {money(o.salary)}/yr · expected ~{o.exp} wins</small></div>
+          </button>
+        ))}</div>}
+      {c.pastJobs?.map((j, i) => { const t = c.world.teams.pro.find(x => x.id === j.team); const w = j.recs.reduce((a, r) => a + r[1], 0), l = j.recs.reduce((a, r) => a + r[2], 0); return (
+        <div key={i} className="card col"><small className="dim">{ROLE[j.role]} · {t?.name}</small><b>{j.recs.length} season{j.recs.length === 1 ? '' : 's'} · {w}-{l}</b><small className="dim">{j.recs.map(r => `Y${r[0]} ${r[1]}-${r[2]}`).join(' · ')}</small></div>
+      ); })}
       <h2>News</h2>
       <ul className="news">{c.news.slice(0, 12).map((n, i) => <li key={i}>{n}</li>)}</ul>
     </section>
