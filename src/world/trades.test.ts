@@ -24,7 +24,11 @@ test('teams trade in the summer and at the deadline', () => {
     expect(w.teams.pro.every(t => t.roster.length >= 13 && t.roster.length <= 15)).toBe(true);
   }
   console.log('summer', summer, 'deadline', deadline);
-  console.log(w.log.filter(([, s]) => s.startsWith('Trade')).slice(0, 8).map(x => x[1]).join('\n'));
+  const withPicks = w.log.filter(([, s]) => s.startsWith('Trade') && / Y\d+ (1st|2nd)/.test(s));
+  console.log('trades with picks', withPicks.length, '\n' + withPicks.slice(0, 6).map(x => x[1]).join('\n'));
+  console.log(w.log.filter(([, s]) => s.includes('(via')).slice(0, 4).map(x => x[1]).join('\n'));
+  expect(withPicks.length).toBeGreaterThan(2);
+  console.log(w.log.filter(([, s]) => s.startsWith('Trade')).slice(0, 4).map(x => x[1]).join('\n'));
   expect(summer).toBeGreaterThan(3);
   expect(deadline).toBeGreaterThan(1);
 }, 90000);

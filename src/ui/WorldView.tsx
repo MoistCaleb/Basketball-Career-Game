@@ -3,6 +3,7 @@ import { potentialGrade } from '../career/career';
 import { ovr } from '../sim/generate';
 import type { Level } from '../sim/types';
 import * as F from '../world/finance';
+import { pickLabel } from '../world/trades';
 import { depth, historyLines, payroll, teamRating, type World, type WPlayer, type WTeam } from '../world/world';
 import { Ratings } from './PlayerCard';
 
@@ -68,6 +69,11 @@ function TeamPage({ w, t, onBack, onPlayer }: { w: World; t: WTeam; onBack: () =
         </div>
       )}
       <Roster w={w} ps={ps} pro={pro} onPlayer={onPlayer} starters />
+      {pro && <>
+        <h3>Draft picks</h3>
+        <div className="chips picks">{(w.picks ?? []).filter(p => p.own === t.id).sort((a, b) => a.y - b.y || a.r - b.r).map(p => <span key={`${p.y}${p.r}${p.orig}`} className={p.orig !== t.id ? 'via' : ''}>{pickLabel(w, p)}</span>)}</div>
+        {(w.picks ?? []).some(p => p.orig === t.id && p.own !== t.id) && <small className="dim">Traded away: {(w.picks ?? []).filter(p => p.orig === t.id && p.own !== t.id).map(p => `Y${p.y} ${p.r === 1 ? '1st' : '2nd'} → ${w.teams.pro.find(x => x.id === p.own)?.abbr}`).join(', ')}</small>}
+      </>}
     </div>
   );
 }

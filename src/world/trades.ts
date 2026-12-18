@@ -4,6 +4,9 @@ import type { Rng } from '../sim/rng';
 import * as F from './finance';
 import { depth, payroll, playersOf, teamRating, type World, type WPlayer, type WTeam } from './world';
 
+type Asset = WPlayer | Pick;
+const isPick = (a: Asset): a is Pick => 'orig' in a;
+
 /**
  * AI trades between pro teams. Contenders buy proven players; rebuilding teams
  * buy youth and shed salary. A deal happens only when both front offices think
@@ -12,6 +15,35 @@ import { depth, payroll, playersOf, teamRating, type World, type WPlayer, type W
  */
 export type Mode = 'contend' | 'middle' | 'rebuild';
 export interface Trade { y: number; a: string; b: string; aGets: string[]; bGets: string[]; deadline?: boolean }
+/** A draft pick: year, round, original team (decides the slot), current owner. */
+export interface Pick { y: number; r: 1 | 2; orig: string; own: string }
+
+/** Every team holds its own picks four drafts out. */
+export function ensurePicks(w: World) {
+  w.picks ??= [];
+  for (let y = w.year; y <= w.year + 3; y++) for (const t of w.teams.pro) for (const r of [1, 2] as const)
+    if (!w.picks.some(p => p.y === y && p.r === r && p.orig === t.id)) w.picks.push({ y, r, orig: t.id, own: t.id });
+}
+export const pickLabel = (w: World, p: Pick) => `Y${p.y} ${p.r === 1 ? '1st' : '2nd'}${p.orig !== p.own ? ` (via ${w.teams.pro.find(t => t.id === p.orig)?.abbr})` : ''}`;
+
+/** Projected slot: the worse the original team, the better the pick; far-off years are a coin flip. */
+let rankCache: { w: World; ranks: Map<string, number> } | null = null;
+/** Worst team = 1. Cached for the duration of a trade window. */
+function rankOf(w: World, id: string) {
+  if (rankCache?.w !== w) rankCache = { w, ranks: new Map(w.teams.pro.map(t => ({ id: t.id, r: teamRating(w, t) })).sort((a, b) => a.r - b.r).map((x, i) => [x.id, i + 1])) };
+  return rankCache.ranks.get(id) ?? 15;
+}
+export function projSlot(w: World, p: Pick) {
+  const rank = rankOf(w, p.orig);
+  const out = p.y - w.year;
+  const k = out <= 0 ? 0.85 : out === 1 ? 0.6 : out === 2 ? 0.3 : 0.1;
+  return rank * k + 15.5 * (1 - k);
+}
+export function pickWorth(w: World, p: Pick, mode: Mode) {
+  const s = projSlot(w, p);
+  const base = p.r === 2 ? 6 : 30 + 230 * Math.pow(Math.max(0, 30 - s) / 29, 1.7);
+  return base * (mode === 'rebuild' ? 1.4 : mode === 'middle' ? 1 : 0.6) * Math.pow(0.92, Math.max(0, p.y - w.year));
+}
 
 export function teamModes(w: World): Map<string, Mode> {
   const r = w.teams.pro.map(t => ({ t, r: teamRating(w, t) })).sort((a, b) => b.r - a.r);
@@ -74,37 +106,53 @@ export function tradeWindow(w: World, rng: Rng, o: TradeOpts = {}): Trade[] {
   const news: string[] = [];
   const pro = w.teams.pro;
   const tradable = (p: WPlayer) => !moved.has(p.id) && p.c?.kind !== 'two-way' && !(o.noTradeMe && p.id === me) && !(p.dr && p.dr[0] === w.year && p.yos === 0 && !o.deadline);
-  const name = (ps: WPlayer[]) => ps.map(p => `${p.name} (${ovr(p)} OVR, age ${p.age})`).join(' and ');
+  ensurePicks(w);
+  rankCache = null;
+  const name = (as: Asset[]) => as.map(a => (isPick(a) ? pickLabel(w, a) : `${a.name} (${ovr(a)} OVR, age ${a.age})`)).join(' and ');
+  const val = (a: Asset, m: Mode) => (isPick(a) ? pickWorth(w, a, m) : worth(w, a, m));
+  const players = (as: Asset[]) => as.filter((a): a is WPlayer => !isPick(a));
+  const usedPicks = new Set<Pick>();
+  const picksOf = (t: WTeam) => w.picks!.filter(p => p.own === t.id && p.y >= w.year && !usedPicks.has(p) && !(p.y === w.year && !o.deadline));
 
   for (let n = 0; n < (o.attempts ?? 120) && done.length < (o.max ?? 8); n++) {
     const A = pro[rng.int(0, pro.length - 1)], B = pro[rng.int(0, pro.length - 1)];
     if (A === B) continue;
     const ma = modes.get(A.id)!, mb = modes.get(B.id)!;
-    // A shops someone it values less than the market does
+    // A shops one of its top players
     const shop = playersOf(w, A).filter(tradable).sort((a, b) => ovr(b) - ovr(a)).slice(0, 10);
     const target = shop[rng.int(0, Math.max(0, shop.length - 1))];
     if (!target) continue;
-    const bs = playersOf(w, B).filter(tradable);
-    const packs: WPlayer[][] = [];
-    for (let i = 0; i < bs.length; i++) { packs.push([bs[i]]); for (let j = i + 1; j < bs.length; j++) packs.push([bs[i], bs[j]]); }
-    let best: { pack: WPlayer[]; score: number } | null = null;
+    // B pays with players, picks, or both (up to two pieces, three with a second-rounder)
+    const bs: Asset[] = [...playersOf(w, B).filter(tradable), ...picksOf(B)];
+    const packs: Asset[][] = [];
+    for (let i = 0; i < bs.length; i++) {
+      packs.push([bs[i]]);
+      for (let j = i + 1; j < bs.length; j++) {
+        packs.push([bs[i], bs[j]]);
+        for (let k = j + 1; k < bs.length; k++) if (isPick(bs[k]) && (bs[k] as Pick).r === 2) packs.push([bs[i], bs[j], bs[k]]);
+      }
+    }
+    let best: { pack: Asset[]; score: number } | null = null;
+    const va = new Map(bs.map(x => [x, val(x, ma)])), vb = new Map(bs.map(x => [x, val(x, mb)]));
+    const ta = worth(w, target, ma), tb = worth(w, target, mb);
     for (const pack of packs) {
-      const gainA = pack.reduce((a, p) => a + worth(w, p, ma), 0) - worth(w, target, ma);
-      const gainB = worth(w, target, mb) - pack.reduce((a, p) => a + worth(w, p, mb), 0);
+      const gainA = pack.reduce((a, x) => a + va.get(x)!, 0) - ta;
+      const gainB = tb - pack.reduce((a, x) => a + vb.get(x)!, 0);
       if (gainA < 8 || gainB < 8) continue;
-      if (!capOk(w, A, [target], pack) || !capOk(w, B, pack, [target])) continue;
+      const ps = players(pack);
+      if (!capOk(w, A, [target], ps) || !capOk(w, B, ps, [target])) continue;
       const score = Math.min(gainA, gainB) + rng.range(0, 4);
       if (!best || score > best.score) best = { pack, score };
     }
     if (!best) continue;
     // execute
     move(w, target, B);
-    for (const p of best.pack) move(w, p, A);
-    for (const p of [target, ...best.pack]) moved.add(p.id);
-    const t: Trade = { y: w.year, a: A.id, b: B.id, aGets: best.pack.map(p => p.id), bGets: [target.id], deadline: o.deadline };
+    for (const a of best.pack) { if (isPick(a)) { a.own = A.id; usedPicks.add(a); } else move(w, a, A); }
+    moved.add(target.id); for (const p of players(best.pack)) moved.add(p.id);
+    const id = (a: Asset) => (isPick(a) ? `pick:${a.y}:${a.r}:${a.orig}` : a.id);
+    const t: Trade = { y: w.year, a: A.id, b: B.id, aGets: best.pack.map(id), bGets: [target.id], deadline: o.deadline };
     done.push(t);
-    const line = `Trade: ${B.name} get ${name([target])} from ${A.name} for ${name(best.pack)}.`;
-    w.log.unshift([w.year, line]);
+    w.log.unshift([w.year, `Trade: ${B.name} get ${name([target])} from ${A.name} for ${name(best.pack)}.`]);
     fixRoster(w, A, me, news); fixRoster(w, B, me, news);
     if (o.lg) for (const wt of [A, B]) { const lt = o.lg.teams.find(x => x.id === wt.id); if (lt) lt.players = depth(w, wt); }
   }

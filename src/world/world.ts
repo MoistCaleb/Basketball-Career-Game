@@ -4,7 +4,7 @@ import { genPlayer, genTeam, ovr } from '../sim/generate';
 import { Rng } from '../sim/rng';
 import { POSITIONS, type Level, type Player, type Pos, type RatingKey, type Team } from '../sim/types';
 import * as F from './finance';
-import { tradeWindow, type Trade } from './trades';
+import { ensurePicks, tradeWindow, type Pick, type Trade } from './trades';
 
 /**
  * The persistent basketball world: every player in high school, college and the
@@ -28,7 +28,7 @@ export interface World {
   players: Record<string, WPlayer>; teams: Record<Level, WTeam[]>;
   cba: F.Cba; fa: string[]; log: [number, string][];
   last: Partial<Record<Level, string[]>>; champs: [number, Level, string][];
-  trades?: Trade[];
+  trades?: Trade[]; picks?: Pick[];
 }
 
 export const ROSTER: Record<Level, number> = { hs: 12, college: 13, pro: 14 };
@@ -224,15 +224,20 @@ export function offseason(w: World, rng: Rng, o: OffseasonOpts = {}): OffseasonR
   const board = pool.map(p => ({ p, s: score(p) + rng.normal(0, 1.5) })).sort((a, b) => b.s - a.s);
   const draft: OffseasonResult['draft'] = [];
   for (let pick = 1; pick <= 60 && board.length; pick++) {
-    const t = proTeams.find(x => x.id === order[(pick - 1) % 30])!;
+    const orig = order[(pick - 1) % 30];
+    ensurePicks(w);
+    const own = w.picks!.find(x => x.y === w.year && x.r === (pick <= 30 ? 1 : 2) && x.orig === orig)?.own ?? orig;
+    const t = proTeams.find(x => x.id === own)!;
     const { p } = board.shift()!;
     join(w, p, t);
     p.lv = 'pro'; p.yos = 0; p.dr = [w.year, pick];
     const amt = F.rookieScale(w.cba, pick);
     p.c = { amt, yrs: pick <= 30 ? 4 : 2, kind: pick <= 30 ? 'rookie' : 'min' };
     draft.push({ pick, id: p.id, team: t.id });
-    if (pick <= 5) log(`Pick ${pick}: ${t.name} select ${p.name} (${p.pos}, ${p.age}).`);
+    const via = own !== orig ? ` (via ${proTeams.find(x => x.id === orig)!.name})` : '';
+    if (pick <= 5 || (via && pick <= 30)) log(`Pick ${pick}: ${t.name}${via} select ${p.name} (${p.pos}, ${p.age}).`);
   }
+  w.picks = (w.picks ?? []).filter(x => x.y > w.year);
   for (const { p } of board) {
     if (p.id === me) { p.dr = [w.year, null]; continue; }
     if (ovr(p) >= 72) { p.lv = 'pro'; p.dr = [w.year, null]; w.fa.push(p.id); } else del(w, p.id);

@@ -181,3 +181,5 @@ button:disabled { opacity: .5; }
 .tabs { overflow-x: auto; }
 .tabs button { white-space: nowrap; }
 .world .gteams b { margin-left: 0; }
+.picks span { padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px; color: var(--dim); }
+.picks span.via { border-color: var(--accent); color: var(--text); }
