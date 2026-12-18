@@ -1,3 +1,4 @@
+import { Timeline, shareCard } from './Timeline';
 import { storyOf } from '../career/career';
 import { AdvTable, Similar } from './Advanced';
 import { careerHighs, careerTotals, contractLabel, gamesPerWeek, requestTrade, scoutGrade, type Career } from '../career/career';
@@ -115,6 +116,8 @@ export function PlayerCard({ c, onChange, view = 'overview', setView, onPlayer }
               ))}</tbody>
             </table>
           </div>
+          <button className="sm" onClick={() => shareCard(c)}>Share career card</button>
+          <Timeline c={c} />
           <AdvTable p={c.world.players.me ?? c.player} />
           {onPlayer && <Similar w={c.world} p={c.world.players.me ?? c.player} onPlayer={onPlayer} />}
         </>

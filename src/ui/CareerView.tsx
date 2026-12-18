@@ -1,7 +1,8 @@
+import { Timeline, shareCard } from './Timeline';
 import { useEffect, useState } from 'react';
 import { phaseLabel, standings, confOf, type Game } from '../league/league';
 import {
-  afterDay, lifeOf, resolveEvent, acceptJob, jobNextSeason, startBackgroundSim, goToCombine, doWorkout, careerTotals, chooseCollege, contractLabel, enterDraft, extensionOffer, ntcEligible, requestTrade, signExtension, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, signOffer, signTwoWay, simOtherLeagues, stageLabel, type Career,
+  afterDay, lifeOf, resolveEvent, acceptJob, acceptTv, jobNextSeason, startBackgroundSim, goToCombine, doWorkout, careerTotals, chooseCollege, contractLabel, enterDraft, extensionOffer, ntcEligible, requestTrade, signExtension, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, signOffer, signTwoWay, simOtherLeagues, stageLabel, type Career,
 } from '../career/career';
 import { money } from '../world/finance';
 import { WorldView } from './WorldView';
@@ -325,6 +326,10 @@ function RetiredHome({ c, act }: { c: Career; act: (f: (c: Career) => void) => v
     <section className="section">
       <div className="champ">{pro.seasons} pro seasons · {pro.pts.toFixed(1)} PPG · {all.titles} title{all.titles === 1 ? '' : 's'}{c.player.hof ? ' · Hall of Fame' : ''}</div>
       {c.earnings > 0 && <p className="dim">Career earnings {money(c.earnings)}</p>}
+      <button className="sm" onClick={() => shareCard(c)}>Share career card</button>
+      {c.tvOffer && <div className="card col endp"><h3>Broadcasting</h3><p className="dim">{c.tvOffer.net} offers a studio analyst seat: 3 years, {money(c.tvOffer.pay)} a year, paid up front.</p>
+        <div style={{ display: "flex", gap: 8 }}><button className="primary grow" onClick={() => act(x => acceptTv(x, true))}>Take the job</button><button className="grow" onClick={() => act(x => acceptTv(x, false))}>Pass</button></div></div>}
+      {c.story?.tvNet && <p className="dim">Studio analyst at {c.story.tvNet}.</p>}
       {!!c.jobOffers?.length && <div className="card col endp"><h3>Job offers</h3><p className="dim">Run a team from the bench or the front office. Expectations follow the roster.</p>
         {c.jobOffers.map((o, i) => (
           <button key={o.team + o.role} className="grow pickrow" onClick={() => act(x => acceptJob(x, i))}>
@@ -334,6 +339,7 @@ function RetiredHome({ c, act }: { c: Career; act: (f: (c: Career) => void) => v
       {c.pastJobs?.map((j, i) => { const t = c.world.teams.pro.find(x => x.id === j.team); const w = j.recs.reduce((a, r) => a + r[1], 0), l = j.recs.reduce((a, r) => a + r[2], 0); return (
         <div key={i} className="card col"><small className="dim">{ROLE[j.role]} · {t?.name}</small><b>{j.recs.length} season{j.recs.length === 1 ? '' : 's'} · {w}-{l}</b><small className="dim">{j.recs.map(r => `Y${r[0]} ${r[1]}-${r[2]}`).join(' · ')}</small></div>
       ); })}
+      <Timeline c={c} />
       <h2>News</h2>
       <ul className="news">{c.news.slice(0, 12).map((n, i) => <li key={i}>{n}</li>)}</ul>
     </section>

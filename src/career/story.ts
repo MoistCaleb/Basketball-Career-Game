@@ -12,7 +12,7 @@ export interface Story {
   mentor?: string; pending?: Pending; gamesToEvent: number; seenEvents: string[];
   nag?: { name: string; games: number }; injKey?: string; load?: boolean;
   family: { partner?: string; married?: number; kids: number };
-  invest: Record<string, number>; tv?: number;
+  invest: Record<string, number>; tv?: number; tvNet?: string;
   jerseys: [string, number, number][]; moments: Moment[]; ms: string[];
 }
 export const newStory = (): Story => ({ chem: 55, h2h: [0, 0], gamesToEvent: 8, seenEvents: [], family: { kids: 0 }, invest: {}, jerseys: [], moments: [], ms: [] });

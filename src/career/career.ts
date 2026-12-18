@@ -52,7 +52,7 @@ export interface Career {
   /** every game the user played, by season */ logs?: { season: number; lv: Level; team: string; rows: LogRow[] }[];
   combine?: Combine; workouts?: ReturnType<typeof workout>[]; wing?: number;
   life?: Life.Life; story?: SL.Story; slot?: string; diff?: Difficulty;
-  job?: J.Job; jobOffers?: J.JobOffer[]; pastJobs?: J.Job[];
+  job?: J.Job; jobOffers?: J.JobOffer[]; tvOffer?: { net: string; pay: number }; pastJobs?: J.Job[];
   /** summer league and international reports */ summer?: SummerReport[];
   /** 0-100 */ morale?: number; trust?: number; tradeReq?: boolean;
   nextSeed?: number;
@@ -645,10 +645,26 @@ export function retire(c: Career, msg?: string) {
   retireJerseys(c);
   if (considerHof(c.world, c.player)) { c.news.unshift('Elected to the Hall of Fame!'); moment(c, 'Elected to the Hall of Fame', 'award'); }
   else if (hofScore(c.player) > HOF_LINE * 0.6) c.news.unshift('Falls short of the Hall of Fame.');
+  const fame = lifeOf(c).fame;
+  if (fame >= 25) {
+    const nets = ['Courtside Network', 'Hardwood Sports', 'Baseline TV', 'Fullcourt Media'];
+    c.tvOffer = { net: nets[c.seed % nets.length], pay: Math.round(fame * fame * 900 / 1e4) * 1e4 };
+    c.news.unshift(`${c.tvOffer.net} wants you as a studio analyst.`);
+  }
   if (c.history.some(h => h.level === 'pro')) {
     c.jobOffers = J.jobOffers(c, (c.seed + c.season * 17) >>> 0);
     if (c.jobOffers.length) c.news.unshift(`${c.jobOffers.length} teams want you in their organization.`);
   }
+}
+
+/** Broadcasting: a three-year studio deal, paid up front. */
+export function acceptTv(c: Career, yes: boolean) {
+  const o = c.tvOffer; c.tvOffer = undefined;
+  if (!o || !yes) return;
+  storyOf(c).tv = o.pay; storyOf(c).tvNet = o.net;
+  lifeOf(c).cash += o.pay * 3; c.earnings += o.pay * 3;
+  moment(c, `Joins ${o.net} as a studio analyst`, 'move');
+  c.news.unshift(`You join ${o.net}: 3 years, ${F.money(o.pay)} a year.`);
 }
 
 /** Teams where you starred (four-plus seasons with real production, or a title) hang your number. */
