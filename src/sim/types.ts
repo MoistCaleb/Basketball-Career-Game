@@ -15,7 +15,15 @@ export interface Player {
   age: number; height: number; r: Ratings;
   inj?: number;         // >0: injured, unavailable
   mb?: number;          // coach's minutes priority boost (young prospects, lottery picks)
+  /** make-chance bonuses from streaks and badges (fractions, e.g. 0.02) */
+  fx?: Fx;
+  /** the user's pre-game instruction */
+  ins?: Instruction;
 }
+export interface Fx { rim?: number; mid?: number; three?: number; def?: number; pass?: number; clutch?: number; reb?: number }
+export type Instruction = 'rim' | 'three' | 'pass' | 'lock';
+/** A called play in crunch time: who takes it, what kind, and how well the timing tap went (0..1). */
+export interface Play { id: string; kind: 'drive' | 'pull' | 'three' | 'pass'; q: number }
 
 /** players[0..4] are starters in PG..C order; rest is bench by depth. */
 export interface Team {
@@ -26,7 +34,7 @@ export interface Team {
   tactics?: Tactic[];
 }
 export type Defense = 'man' | 'zone' | 'press';
-export interface Tactic { from: number; def: Defense; pace: number; three: number; star?: string; last?: string }
+export interface Tactic { from: number; def: Defense; pace: number; three: number; star?: string; last?: string; play?: Play }
 
 export interface SimConfig {
   level: Level; periods: number; periodSec: number; otSec: number;

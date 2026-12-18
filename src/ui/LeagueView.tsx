@@ -12,7 +12,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 export type SeasonSub = 'scores' | 'standings' | 'playoffs' | 'leaders';
 
 /** Simulation state shared by the quick league and the career shell. */
-export function useSeason(lg: League, opts: { mine?: string; persist: () => void; afterDay?: (played: Game[]) => void; halt?: () => boolean; coach?: boolean }) {
+export function useSeason(lg: League, opts: { mine?: string; persist: () => void; afterDay?: (played: Game[]) => void; halt?: () => boolean; coach?: boolean; player?: string }) {
   const [, setV] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [watch, setWatch] = useState<GameResult | null>(null);
@@ -50,7 +50,7 @@ export function useSeason(lg: League, opts: { mine?: string; persist: () => void
   };
   const watchGame = (item: (typeof today)[number]) => {
     const res = simGame(lg, item.game);
-    if (opts.coach && mine(item.game)) { setLive({ item, side: item.game.home === opts.mine ? 0 : 1 }); setWatch(res); return; }
+    if ((opts.coach || opts.player) && mine(item.game)) { setLive({ item, side: item.game.home === opts.mine ? 0 : 1 }); setWatch(res); return; }
     finish(item, res);
     setWatch(res);
   };
@@ -59,7 +59,7 @@ export function useSeason(lg: League, opts: { mine?: string; persist: () => void
     const g = live.item.game; g.tac = live.side === 0 ? [plan, g.tac?.[1]] : [g.tac?.[0], plan];
     return simGame(lg, g);
   } };
-  const overlay = watch ? <Viewer game={watch} coach={coach ?? undefined} onExit={res => { if (live) { finish(live.item, res); setLive(null); } setWatch(null); }} />
+  const overlay = watch ? <Viewer game={watch} coach={opts.coach ? coach ?? undefined : undefined} clutch={opts.player && coach ? { ...coach, id: opts.player } : undefined} onExit={res => { if (live) { finish(live.item, res); setLive(null); } setWatch(null); }} />
     : box ? (
       <main className="lab">
         <button className="ghost back" onClick={() => setBox(null)}>‹ Back</button>

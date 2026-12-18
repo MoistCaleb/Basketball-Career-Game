@@ -41,6 +41,8 @@ class Game {
   minutes = new Map<string, number>();
   teamFouls = [0, 0];
   events: GameEvent[] = [];
+  used = new Set<object>();
+  bonus = 0;
   pace: number;
 
   constructor(public home: Team, public away: Team, public seed: number, public cfg: SimConfig) {
@@ -198,7 +200,8 @@ class Game {
 
   usage(p: Player) {
     const side: Side = this.on[0].includes(p) ? 0 : 1;
-    return Math.pow(Math.max(p.r.ins, p.r.mid, p.r.three) / 50, 3) * this.f(p) * (this.tac(side)?.star === p.id ? 2.2 : 1);
+    const ins = p.ins === 'rim' ? 1.3 : p.ins === 'three' ? 1.2 : p.ins === 'pass' ? 0.75 : p.ins === 'lock' ? 0.85 : 1;
+    return Math.pow(Math.max(p.r.ins, p.r.mid, p.r.three) / 50, 3) * this.f(p) * (this.tac(side)?.star === p.id ? 2.2 : 1) * ins;
   }
 
   possession(off: Side, start: Start): { next: Side; start: Start } {
@@ -249,6 +252,22 @@ class Game {
       this.emit({ type: 'pass', team: off, p: passer.id, p2: recv.id, x, y, text: `${this.tag(passer)} → ${this.tag(recv)}` });
     }
 
+    // A called play in crunch time (the user's clutch decision)
+    const cp = this.tac(off)?.play;
+    if (cp && !this.used.has(cp) && this.t >= this.tac(off)!.from) {
+      this.used.add(cp);
+      const me = O.find(p => p.id === cp.id);
+      if (me) {
+        this.t += Math.min(rng.range(2, 4), Math.max(0.2, left() - 0.3));
+        this.bonus = (cp.q - 0.5) * 0.24;
+        if (cp.kind === 'pass') {
+          const mate = [...O].filter(p => p !== me).sort((a, b) => this.r(b, 'three') - this.r(a, 'three'))[0];
+          this.bonus += 0.06 + (this.r(me, 'pass') - 70) * 0.002;
+          return this.shoot(off, mate, this.r(mate, 'three') >= 60 ? 'three' : 'mid', me, false);
+        }
+        return this.shoot(off, me, cp.kind === 'drive' ? 'rim' : cp.kind === 'pull' ? 'mid' : 'three', passer !== me ? passer : null, false);
+      }
+    }
     // Live-ball turnover on the drive
     const defender = D[slot];
     if (rng.chance(0.095 + (this.r(defender, 'stl') - this.r(holder, 'handle')) * 0.0006)) {
@@ -273,8 +292,9 @@ class Game {
     const r = holder.r;
     const zone = this.tac(def)?.def === 'zone';
     const th = (1 + 0.25 * (this.teams[off].style?.three ?? 0) + 0.35 * (to?.three ?? 0)) * (zone ? 1.2 : 1);
+    const lean = (k: ShotType) => (holder.ins === 'rim' && k === 'rim') || (holder.ins === 'three' && k === 'three') ? 1.8 : 1;
     const type = rng.weighted<ShotType>(['rim', 'mid', 'three'], k =>
-      k === 'rim' ? 0.36 * ((r.ins + r.spd * 0.3) / 65) ** 3 : k === 'mid' ? 0.18 * (r.mid / 50) ** 3 / th : 0.4 * (r.three / 50) ** 3 * th);
+      (k === 'rim' ? 0.36 * ((r.ins + r.spd * 0.3) / 65) ** 3 : k === 'mid' ? 0.18 * (r.mid / 50) ** 3 / th : 0.4 * (r.three / 50) ** 3 * th) * lean(k));
     return this.shoot(off, holder, type, passer, false);
   }
 
@@ -295,6 +315,11 @@ class Game {
     const dz = this.tac(def)?.def;
     if (!heave && dz === 'zone') p += type === 'rim' ? -0.045 : type === 'three' ? 0.012 : 0.01;
     if (!heave && dz === 'press' && fast) p += 0.03;
+    if (!heave) {
+      p += (sh.fx?.[type] ?? 0) - (dfd?.fx?.def ?? 0) - (dfd?.ins === 'lock' ? 0.03 : 0) + (passer?.fx?.pass ?? 0) + this.bonus;
+      if (this.period >= this.cfg.periods && this.periodEnd - this.t < 120 && Math.abs(this.score[0] - this.score[1]) <= 5) p += sh.fx?.clutch ?? 0;
+    }
+    this.bonus = 0;
     p = Math.max(0.03, Math.min(0.85, p));
     const pts = type === 'three' ? 3 : 2;
     const fouled = !heave && rng.chance(type === 'rim' ? 0.15 : type === 'mid' ? 0.05 : 0.02);
@@ -329,7 +354,7 @@ class Game {
     const d = this.on[def].reduce((a, p) => a + this.r(p, 'dreb'), 0);
     const isOff = rng.chance(Math.max(0.1, Math.min(0.45, 0.26 * (o / d) ** 2)));
     const side = isOff ? off : def;
-    const reb = rng.weighted(this.on[side], p => ((isOff ? p.r.oreb : p.r.dreb) / 50) ** 3);
+    const reb = rng.weighted(this.on[side], p => ((isOff ? p.r.oreb : p.r.dreb) / 50) ** 3 * (1 + (p.fx?.reb ?? 0)));
     const dir = this.dir(off);
     this.emit({ type: 'rebound', team: side, p: reb.id, off: isOff, x: RIM_X[dir] - dir * rng.range(2, 9), y: 25 + rng.range(-8, 8), text: `${this.tag(reb)} ${isOff ? 'offensive' : 'defensive'} rebound` });
     this.lastRebounder = reb;

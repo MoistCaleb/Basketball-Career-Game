@@ -325,3 +325,26 @@ button.on { border-color: var(--accent); color: var(--accent); }
 .cday.travel b { color: #6aa8ff; font-weight: 500; }
 .cday.game, .cday.b2b { background: #262a34; }
 .cday i { font-style: normal; font-size: 9px; color: #ffc23d; }
+.clutch { position: absolute; inset: auto 8px 8px 8px; z-index: 5; display: grid; gap: 8px; padding: 12px; border-radius: 14px; background: rgba(15, 17, 21, .94); border: 1px solid var(--accent); box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
+.clutch > small { color: var(--accent); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
+.cplays { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.cplays button { display: grid; gap: 2px; text-align: left; padding: 8px 10px; }
+.cplays small { color: var(--dim); font-size: 11px; }
+.meter { position: relative; height: 18px; border-radius: 9px; background: #262b35; overflow: hidden; }
+.meter .sweet { position: absolute; left: 41%; width: 18%; top: 0; bottom: 0; background: rgba(64, 200, 110, .55); }
+.meter em { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: #fff; border-radius: 2px; }
+.recap { border-color: var(--accent); }
+.recap .rl { font-weight: 500; font-size: 14px; }
+.gmet { color: #40c86e; }
+.banner { border-color: #ffc23d; background: linear-gradient(90deg, rgba(255, 194, 61, .12), var(--card)); }
+.banner b { flex: 1; }
+.hot { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 8px; font-size: 11px; font-weight: 600; }
+.hot.up { background: rgba(255, 138, 42, .18); color: var(--accent); }
+.hot.down { background: rgba(106, 168, 255, .16); color: #6aa8ff; }
+.badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.badge { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.badge.off { opacity: .55; }
+.badge small { color: var(--dim); font-size: 11px; }
+.sp { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 6px; }
+.sp button { display: grid; gap: 1px; padding: 6px 8px; text-align: left; }
+.sp button span { font-size: 12px; color: var(--dim); } .sp button small { font-size: 10px; color: var(--accent); }

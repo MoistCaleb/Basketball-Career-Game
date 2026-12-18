@@ -1,7 +1,7 @@
 import { CONFIGS, simulateGame } from '../sim/engine';
 import { genTeam, ovr } from '../sim/generate';
 import { Rng } from '../sim/rng';
-import { POSITIONS, type GameResult, type Tactic, type Level, type Player, type Team } from '../sim/types';
+import { POSITIONS, type GameEvent, type GameResult, type Tactic, type Level, type Player, type Team } from '../sim/types';
 
 export interface Game { id: string; home: string; away: string; seed: number; score?: [number, number]; ot?: boolean; /** live game plans [home, away] */ tac?: [Tactic[]?, Tactic[]?] }
 export interface Series { id: string; a: string | null; b: string | null; sa?: number; sb?: number; wa: number; wb: number; need: number; games: Game[] }
@@ -9,8 +9,8 @@ export interface Bracket { id: string; name: string; roundNames: string[]; round
 export interface Conf { name: string; teams: string[] }
 export interface Rec { w: number; l: number; cw: number; cl: number; pf: number; pa: number; strk: number }
 export interface Totals { gp: number; min: number; pts: number; reb: number; ast: number; stl: number; blk: number; tov: number; fgm: number; fga: number; tpm: number; tpa: number; ftm: number; fta: number; pm?: number; oreb?: number; pf?: number }
-/** One game for a tracked player: [day, opp abbr, home 1/0, won 1/0, team pts, opp pts, min, pts, reb, ast, stl, blk, tov, fgm, fga, tpm, tpa, ftm, fta, pm, playoff 1/0] */
-export type LogRow = [number, string, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number];
+/** One game for a tracked player: [day, opp abbr, home 1/0, won 1/0, team pts, opp pts, min, pts, reb, ast, stl, blk, tov, fgm, fga, tpm, tpa, ftm, fta, pm, playoff 1/0, game-winner 1/0, clutch makes] */
+export type LogRow = [number, string, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number?, number?];
 export type Phase = 'regular' | 'conf' | 'playoffs' | 'done';
 
 export interface League {
@@ -203,7 +203,26 @@ function logGame(lg: League, g: Game, res: GameResult, playoff: boolean) {
   if (!s || !s.min) return;
   const k = res.teams[0].players.some(p => p.id === id) ? 0 : 1;
   const opp = res.teams[1 - k].abbr;
-  (lg.log ??= []).push([lg.day, opp, k === 0 ? 1 : 0, res.score[k] > res.score[1 - k] ? 1 : 0, res.score[k], res.score[1 - k], s.min, s.pts, s.oreb + s.dreb, s.ast, s.stl, s.blk, s.tov, s.fgm, s.fga, s.tpm, s.tpa, s.ftm, s.fta, s.pm ?? 0, playoff ? 1 : 0]);
+  (lg.log ??= []).push([lg.day, opp, k === 0 ? 1 : 0, res.score[k] > res.score[1 - k] ? 1 : 0, res.score[k], res.score[1 - k], s.min, s.pts, s.oreb + s.dreb, s.ast, s.stl, s.blk, s.tov, s.fgm, s.fga, s.tpm, s.tpa, s.ftm, s.fta, s.pm ?? 0, playoff ? 1 : 0, gameWinner(res, k, id) ? 1 : 0, clutchMakes(res, k, id)]);
+}
+/** Made shots in the last two minutes of regulation or overtime with the game within five. */
+export function clutchMakes(res: GameResult, k: 0 | 1, id: string) {
+  const { periods, periodSec, otSec } = res.config;
+  const endOf = (per: number) => (per <= periods ? per * periodSec : periods * periodSec + (per - periods) * otSec);
+  return res.events.filter(e => e.type === 'shot' && e.made && e.p === id && e.period >= periods && endOf(e.period) - e.t <= 120
+    && Math.abs((e.score[k] - (e.pts ?? 0)) - e.score[1 - k]) <= 5).length;
+}
+/** Did this player hit the shot that put his team ahead for good in the last 5 seconds? */
+export function gameWinner(res: GameResult, k: 0 | 1, id: string) {
+  if (res.score[k] <= res.score[1 - k]) return false;
+  const ev = res.events, end = ev[ev.length - 1].t;
+  let go: GameEvent | undefined, prev = 0;
+  for (const e of ev) {
+    const lead = Math.sign(e.score[k] - e.score[1 - k]);
+    if (lead > 0 && prev <= 0) go = e;
+    prev = lead;
+  }
+  return !!go && go.type === 'shot' && go.p === id && end - go.t <= 5;
 }
 
 function bests(lg: League, res: GameResult) {

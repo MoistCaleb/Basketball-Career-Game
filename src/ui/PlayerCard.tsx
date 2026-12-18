@@ -1,3 +1,4 @@
+import { Badges, Legacy, SkillPoints } from './FunViews';
 import { Timeline, shareCard } from './Timeline';
 import { storyOf } from '../career/career';
 import { AdvTable, Similar } from './Advanced';
@@ -78,9 +79,11 @@ export function PlayerCard({ c, onChange, view = 'overview', setView, onPlayer }
         <div className="chips picks">{Object.entries((p.aw ?? []).reduce<Record<string, number>>((a, [, k]) => ((a[k] = (a[k] ?? 0) + 1), a), {})).map(([k, n]) => <span key={k} className="via">{n > 1 ? `${n}× ` : ''}{HONOR[k]}</span>)}</div>
       )}
       </>}
+      {show('overview') && c.step !== 'retired' && !c.job && <Badges c={c} />}
       {show('overview') && d.injury && <div className="inj">Injured: {d.injury.name} · out about {injuryGames(d.injury, gamesPerWeek(c.level))} more game{injuryGames(d.injury, gamesPerWeek(c.level)) === 1 ? '' : 's'}</div>}
       {show('training') && c.step !== 'retired' && (
         <div className="train">
+          <SkillPoints c={c} bump={onChange} />
           <h3>Training <small>{Math.round(practiceShare(c.level, d.school) * 100)}% of practice time on skills{c.level !== 'pro' ? `, ${Math.round((1 - practiceShare(c.level, d.school)) * 100)}% on school` : ''}</small></h3>
           <div className="seg">{(Object.keys(INTENSITY) as Intensity[]).map(k => (
             <button key={k} className={k === d.intensity ? 'on' : ''} onClick={() => { d.intensity = k; onChange(); }}>{INTENSITY[k].label}</button>
@@ -117,6 +120,7 @@ export function PlayerCard({ c, onChange, view = 'overview', setView, onPlayer }
               ))}</tbody>
             </table>
           </div>
+          <Legacy c={c} />
           <button className="sm" onClick={() => shareCard(c)}>Share career card</button>
           <Timeline c={c} />
           <AdvTable p={c.world.players.me ?? c.player} />

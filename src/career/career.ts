@@ -1,5 +1,6 @@
 import * as Life from './life';
 import * as SL from './story';
+import * as FN from './fun';
 import * as Store from './store';
 /** Per-career difficulty: how fast you grow and how hard AI front offices bargain. */
 export interface Difficulty { prog: 'easy' | 'normal' | 'hard'; trade: 'soft' | 'normal' | 'tough' }
@@ -10,7 +11,7 @@ import { intlTournament, myIntl, summerLeague, INTL_EVERY, type SummerReport } f
 import { genPlayer, ovr, personName } from '../sim/generate';
 import { Rng } from '../sim/rng';
 import type { Level, Player, Pos, RatingKey } from '../sim/types';
-import { LEVEL_NAME, allStarDay, gamesPerTeam, teamDay, newLeague, seasonResult, simDay, type LogRow, standings, team, POSITIONS_ORDER, type Game, type League } from '../league/league';
+import { LEVEL_NAME, rating as leagueRating, allStarDay, gamesPerTeam, teamDay, newLeague, seasonResult, simDay, type LogRow, standings, team, POSITIONS_ORDER, type Game, type League } from '../league/league';
 import { devBonus, teamYouth, genWorld, leagueFor, offseason as worldOffseason, playersOf, payroll, recordSeason, teamRating, LV, type World, type WPlayer, type WTeam } from '../world/world';
 import * as F from '../world/finance';
 import { forceTrade, tradeWindow } from '../world/trades';
@@ -57,6 +58,7 @@ export interface Career {
   /** 0-100 */ morale?: number; trust?: number; tradeReq?: boolean;
   /** 0-100 schedule fatigue; road games in a row; what the last calendar day was */
   fat?: number; road?: number; dayKind?: DayKind;
+  fun?: FN.Fun;
   nextSeed?: number;
   draft?: { pick: number | null; team: string };
   news: string[];
@@ -133,6 +135,34 @@ export const previewLeague = (level: Level, seed: number) => newLeague(level, se
 
 export const lifeOf = (c: Career) => (c.life ??= Life.newLife());
 export const storyOf = (c: Career) => (c.story ??= SL.newStory());
+export const funOf = (c: Career) => (c.fun ??= FN.newFun());
+/** Spend skill points on a rating. */
+export function spendSp(c: Career, k: RatingKey) {
+  const f = funOf(c), v = c.player.r[k], cost = FN.spCost(v);
+  if (f.sp < cost || v >= 99) return;
+  f.sp -= cost; c.player.r[k] = v + 1; c.dev.ceil[k] = Math.max(c.dev.ceil[k], v + 1);
+  syncPlayer(c);
+}
+export function setInstruction(c: Career, ins: FN.Fun['ins']) { funOf(c).ins = ins; syncPlayer(c); }
+export function dismiss(c: Career, what: 'banner' | 'recap') { if (c.fun) c.fun[what] = undefined; }
+/** One of your games just finished: streaks, instructions, big nights, clutch buckets. */
+function funGames(c: Career, news: string[]) {
+  const f = funOf(c), lg = c.league, s = lg.stats['me'];
+  const rows = lg.log ?? [];
+  while ((f.seen ?? 0) < rows.length) {
+    const r = rows[f.seen = (f.seen ?? 0) + 1, f.seen - 1];
+    const avg = s ? s.pts / Math.max(1, s.gp) : 8;
+    const n = FN.streak(f, r, avg); if (n) news.push(n);
+    f.clutch += r[22] ?? 0;
+    if (FN.insMet(f.ins, r)) { c.trust = clamp100((c.trust ?? 50) + 0.8); if (rows.length % 5 === 0) news.push('Coach: "That\'s exactly what we asked for."'); }
+    const big = FN.bigNight(r);
+    if (big) {
+      f.banner = { text: big, s: c.season, d: lg.day };
+      news.push(big); moment(c, big, 'big');
+      lifeOf(c).fame = clamp100(lifeOf(c).fame + (r[21] ? 1.5 : r[7] >= 50 ? 3 : 1));
+    }
+  }
+}
 export function moment(c: Career, text: string, k: SL.Moment['k'] = 'big') { storyOf(c).moments.push({ y: c.world.year, age: c.player.age, text, k }); }
 const clamp100 = (v: number) => Math.max(0, Math.min(100, v));
 /** Answer the pending locker-room event (or injury decision). */
@@ -301,6 +331,24 @@ export function finishSeason(c: Career) {
     gp: s?.gp ?? 0, min: s ? s.min / s.gp : 0, pts: s ? s.pts / s.gp : 0, reb: s ? s.reb / s.gp : 0, ast: s ? s.ast / s.gp : 0,
     ovr: ovr(c.player), rec: `${r.w}-${r.l}`, result: seasonResult(lg, t.id),
   });
+  {
+    const f = funOf(c), hon = (c.player.aw ?? []).slice(f.awStart ?? 0).map(x => x[1]).filter(k => FN.STAR_HONORS.includes(k));
+    let sp = 0;
+    const goals = (f.goals ?? []).map(g => { const met = FN.goalValue(g, s, r.w, hon) >= g.target; if (met) sp += 2; return { ...g, met }; });
+    if (goals.length && goals.every(g => g.met)) sp += 2;
+    f.sp += sp; lifeOf(c).fame = clamp100(lifeOf(c).fame + goals.filter(g => g.met).length);
+    const bad = FN.evalBadges(f, s, gamesPerTeam(lg));
+    if (sp) c.news.unshift(`Season goals: ${goals.filter(g => g.met).length}/${goals.length} met. +${sp} skill points.`);
+    if (bad.length) c.news.unshift(`New badges: ${bad.join(', ')}.`);
+    const lines = [
+      s ? `${(s.pts / s.gp).toFixed(1)} pts · ${(s.reb / s.gp).toFixed(1)} reb · ${(s.ast / s.gp).toFixed(1)} ast in ${s.gp} games` : 'Did not play',
+      `${t.name}: ${r.w}-${r.l} · ${seasonResult(lg, t.id)}`,
+      ...won.map(([, k]) => HONOR[k]),
+    ];
+    if (c.level === 'pro') { const L = FN.legacy(c.world, c.player); lines.push(`Legacy: #${L.rank} all-time${L.next ? ` · next up: ${L.next}` : ''}`); }
+    f.recap = { s: c.season, title: `${LEVEL_NAME[c.level]} · Year ${c.yearAtLevel}`, lines, goals, badges: bad, sp };
+    f.goals = undefined; f.hot = 0;
+  }
   const before = ovr(c.player);
   const off = offseason(c.player, c.dev, c.potential, rng);
   c.potential = off.potential;
@@ -375,6 +423,13 @@ export function startSeason(c: Career, level: Level, teamIdx: number, yearAtLeve
     if (level === 'pro' && c.player.c?.yrs === 1 && c.player.c.kind !== 'two-way') c.news.unshift('Contract year: every game is an audition.');
     if (level === 'pro') { const n: string[] = []; SL.investReturns(st, new Rng(c.seed + c.season * 5), lifeOf(c).fame, n); c.news.unshift(...n); }
   }
+  {
+    const f = funOf(c), lg = c.league, me = myTeam(c);
+    const ranked = [...lg.teams].sort((a, b) => leagueRating(b) - leagueRating(a));
+    const last = [...c.history].reverse().find(h => h.level === level && h.gp >= 5);
+    f.goals = FN.makeGoals({ level, pos: c.player.pos, ovr: ovr(c.player), teamRank: ranked.indexOf(me), nTeams: ranked.length, gpt: gamesPerTeam(lg), last: last && { pts: last.pts, reb: last.reb, ast: last.ast } });
+    f.gs = c.season; f.awStart = c.player.aw?.length ?? 0; f.clutch = 0; f.hot = 0; f.seen = 0; f.banner = undefined;
+  }
 }
 
 /** Rookie and second-year summer league: a few reps, a small bump, and a first impression on the coach. */
@@ -403,8 +458,9 @@ export function afterDay(c: Career, played: Game[]) {
   const s = lg.stats['me'];
   const before = ovr(c.player);
   const morale = c.morale ?? 60;
-  const news = dailyGrowth(c.player, c.dev, s && { gp: s.gp, min: s.min, pts: s.pts, reb: s.reb, ast: s.ast, stl: s.stl, blk: s.blk, tpm: s.tpm }, games, teamPlayed, rng, GPW[c.level], c.level, (0.85 + 0.3 * morale / 100) * Life.lifeDev(c.life) * PROG[c.diff?.prog ?? 'normal'] * (c.story?.mentor ? 1.06 : 1), Life.lifeInj(c.life) * (c.story?.nag ? 1.5 : 1) * (c.story?.load ? 0.7 : 1) * (1 + (c.fat ?? 0) / 120), kind === 'b2b' ? 'game' : kind, offRatio);
+  const news = dailyGrowth(c.player, c.dev, s && { gp: s.gp, min: s.min, pts: s.pts, reb: s.reb, ast: s.ast, stl: s.stl, blk: s.blk, tpm: s.tpm }, games, teamPlayed, rng, GPW[c.level], c.level, (0.85 + 0.3 * morale / 100) * Life.lifeDev(c.life) * PROG[c.diff?.prog ?? 'normal'] * (c.story?.mentor ? 1.06 : 1), Life.lifeInj(c.life) * FN.ironMult(c.fun) * (c.story?.nag ? 1.5 : 1) * (c.story?.load ? 0.7 : 1) * (1 + (c.fat ?? 0) / 120), kind === 'b2b' ? 'game' : kind, offRatio);
   if (teamPlayed && s?.gp) moraleTick(c, news);
+  funGames(c, news);
   storyDay(c, played, teamPlayed, news);
   const l = lifeOf(c);
   while (lg.log && (l.seen ?? 0) < lg.log.length) Life.mediaGame(l, lg.log[l.seen = (l.seen ?? 0) + 1, l.seen - 1], c.season, s ? s.pts / Math.max(1, s.gp) : 0, c.level, marketNow(c), c.player.name, news);
@@ -496,6 +552,7 @@ function syncPlayer(c: Career) {
   c.player.mb = (c.level === 'pro' ? devBonus(c.player, teamYouth(myWTeam(c))) : 0) + Math.max(-2, ((c.trust ?? 50) - 50) / 7);
   const lp = t.players[i];
   if (lp !== c.player) { lp.r = { ...c.player.r, stam: Math.max(20, c.player.r.stam - Math.round((c.fat ?? 0) * 0.3)) }; lp.height = c.player.height; }
+  lp.fx = FN.badgeFx(funOf(c)); lp.ins = funOf(c).ins;
   lp.inj = c.dev.injury ? 1 : c.story?.load && c.league.day % 4 === 0 ? 1 : 0; // load management: rest some days
   const slot = POSITIONS_ORDER.indexOf(lp.pos);
   if (i >= 5 && ovr(lp) > ovr(t.players[slot])) { [t.players[slot], t.players[i]] = [lp, t.players[slot]]; c.news.unshift('Promoted to the starting lineup.'); }

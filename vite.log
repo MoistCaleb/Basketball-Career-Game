@@ -1,0 +1,7 @@
+
+  VITE v8.4.4  ready in 132 ms
+
+  ➜  Local:   http://localhost:5173/
+  ➜  Network: use --host to expose
+10:08:56 PM [vite] (client) hmr update /src/ui/FunViews.tsx
+10:08:56 PM [vite] (client) hmr update /src/ui/PlayerCard.tsx

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { getSettings } from '../settings';
 import { boxFromEvents } from '../sim/box';
 import { buildReplay, clockAt, sampleReplay, shotClockAt } from '../sim/playback';
-import type { Defense, GameEvent, GameResult, Tactic } from '../sim/types';
+import type { Defense, GameEvent, GameResult, Play, Tactic } from '../sim/types';
 import { BoxScore } from './BoxScore';
 import { drawCourt } from './court';
 import { buildFx } from './fx';
@@ -32,9 +32,11 @@ function highlights(g: GameResult, evVt: number[]) {
   return out;
 }
 
-export function Viewer({ game: initial, onExit, coach }: { game: GameResult; onExit: (final: GameResult) => void; coach?: Coach }) {
+export function Viewer({ game: initial, onExit, coach, clutch }: { game: GameResult; onExit: (final: GameResult) => void; coach?: Coach; clutch?: Coach & { id: string } }) {
   const [game, setGame] = useState(initial);
-  const [plan, setPlan] = useState<Tactic[]>(coach?.plan ?? []);
+  const [plan, setPlan] = useState<Tactic[]>(coach?.plan ?? clutch?.plan ?? []);
+  const [cl, setCl] = useState<{ ev: number; kind?: Play['kind'] } | null>(null);
+  const clSeen = useRef({ n: 0, lastT: -99, ev: -1 });
   const replay = useMemo(() => buildReplay(game), [game]);
   const fx = useMemo(() => buildFx(game, replay), [game, replay]);
   const hl = useMemo(() => highlights(game, replay.evVt), [game, replay]);
@@ -65,7 +67,22 @@ export function Viewer({ game: initial, onExit, coach }: { game: GameResult; onE
       const lf = (f: { scale?: number }) => life * (f.scale ? 0.6 : 1);
       const active = fx.filter(f => f.vt <= vt.current && vt.current < f.vt + lf(f)).map(f => ({ f, age: (vt.current - f.vt) / lf(f) }));
       if (cv.current) drawCourt(cv.current, st, game.teams, nums, active);
-      if (st.ev !== lastEv) { lastEv = st.ev; setEv(st.ev); }
+      if (st.ev !== lastEv) {
+        // crunch time with the ball coming up the floor for your team: you make the call
+        const cs = clSeen.current;
+        if (clutch && playing && cs.n < 3) for (let i = Math.max(lastEv + 1, cs.ev + 1); i <= st.ev; i++) {
+          const x = game.events[i];
+          if (x?.type === 'advance' && x.team === clutch.side && x.t - cs.lastT > 25 && x.period >= game.config.periods
+            && clockAt(game, x.period, x.t) <= 120 && Math.abs(x.score[0] - x.score[1]) <= 5 && x.p !== undefined
+            && sampleReplay(game, replay, replay.evVt[i]).ids.includes(clutch.id)) {
+            cs.n++; cs.lastT = x.t; cs.ev = i;
+            vt.current = replay.evVt[i];
+            setPlaying(false); setCl({ ev: i });
+            break;
+          }
+        }
+        lastEv = st.ev; setEv(st.ev);
+      }
       const sec = Math.floor(st.gt);
       if (sec !== lastSec) { lastSec = sec; setGt(st.gt); }
       if (vt.current >= end) setPlaying(false);
@@ -73,7 +90,7 @@ export function Viewer({ game: initial, onExit, coach }: { game: GameResult; onE
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [replay, fx, playing, speed, end, game, nums, hlOn, hl]);
+  }, [replay, fx, playing, speed, end, game, nums, hlOn, hl, clutch]);
 
   const e = game.events[Math.min(ev, game.events.length - 1)];
   const box = useMemo(() => (done ? game.box : boxFromEvents(game.events, ev + 1)), [ev, done, game]);
@@ -90,6 +107,14 @@ export function Viewer({ game: initial, onExit, coach }: { game: GameResult; onE
     setPlan(next);
     setGame(coach.change(next));
   };
+  const callPlay = (kind: Play['kind'], q: number) => {
+    if (!clutch || !cl) return;
+    const x = game.events[cl.ev];
+    const from = x.t + 0.001;
+    const t: Tactic = { ...(plan[plan.length - 1] ?? BASE), from, play: { id: clutch.id, kind, q } };
+    const next = [...plan.filter(p => p.from < from), t];
+    setPlan(next); setGame(clutch.change(next)); setCl(null); setPlaying(true);
+  };
   const timeout = () => { if (tos > 0 && !done) { setTos(tos - 1); setPlaying(false); setTab('coach'); } };
 
   return (
@@ -100,14 +125,14 @@ export function Viewer({ game: initial, onExit, coach }: { game: GameResult; onE
         <div className="clock">{e.type === 'final' ? 'FINAL' : <>{pLabel} <span>{fmt(clockAt(game, e.period, gt))}</span>{sc !== null && <em className={sc < 5 ? 'low' : ''}>{Math.ceil(sc)}</em>}</>}</div>
         <div className="team"><b>{e.score[1]}</b>{a.abbr}<span className="dot ring" style={{ borderColor: a.color }} /></div>
       </header>
-      <div className="court"><canvas ref={cv} /></div>
+      <div className="court"><canvas ref={cv} />{cl && <ClutchPrompt g={game} e={game.events[cl.ev]} side={clutch!.side} kind={cl.kind} pick={k => setCl({ ...cl, kind: k })} go={callPlay} skip={() => { setCl(null); setPlaying(true); }} />}</div>
       <div className="controls">
         <button onClick={() => { if (done) vt.current = 0; setPlaying(!playing || done); }}>{playing ? '❚❚' : '▶'}</button>
         <div className="seg">
           {SPEEDS.map(s => <button key={s} className={s === speed ? 'on' : ''} onClick={() => setSpeed(s)}>{s}x</button>)}
         </div>
         <button className={hlOn ? 'primary' : ''} onClick={() => setHlOn(!hlOn)} title="Highlights only">★</button>
-        <button onClick={() => { vt.current = end; }}>End ›</button>
+        <button onClick={() => { clSeen.current.n = 99; vt.current = end; }}>End ›</button>
       </div>
       <aside className="panel">
         <div className="seg tabs">
@@ -121,6 +146,43 @@ export function Viewer({ game: initial, onExit, coach }: { game: GameResult; onE
           : tab === 'shots' ? <ShotChart g={game} upTo={ev} />
           : coach && <CoachPanel g={game} side={coach.side} cur={cur} apply={apply} done={done} tos={tos} timeout={timeout} resume={() => setPlaying(true)} playing={playing} />}
       </aside>
+    </div>
+  );
+}
+
+const PLAYS: [Play['kind'], string, string][] = [['drive', 'Drive', 'Attack the rim'], ['pull', 'Pull-up', 'Mid-range jumper'], ['three', 'Three', 'From deep'], ['pass', 'Kick out', 'Find the open shooter']];
+/** Crunch time: pick the play, then stop the meter in the green for a clean release. */
+function ClutchPrompt({ g, e, side, kind, pick, go, skip }: { g: GameResult; e: GameEvent; side: 0 | 1; kind?: Play['kind']; pick: (k: Play['kind']) => void; go: (k: Play['kind'], q: number) => void; skip: () => void }) {
+  const t0 = useRef(performance.now());
+  const [pos, setPos] = useState(0);
+  const [res, setRes] = useState<string | null>(null);
+  useEffect(() => {
+    if (!kind || res) return;
+    t0.current = performance.now();
+    let raf = 0;
+    const f = () => { setPos((1 - Math.cos((performance.now() - t0.current) / 1000 * 2.6)) / 2); raf = requestAnimationFrame(f); };
+    raf = requestAnimationFrame(f);
+    return () => cancelAnimationFrame(raf);
+  }, [kind, res]);
+  const diff = e.score[side] - e.score[1 - side];
+  const left = clockAt(g, e.period, e.t);
+  const stop = () => {
+    const q = Math.max(0, 1 - Math.abs(pos - 0.5) * 2.4);
+    setRes(q > 0.85 ? 'Perfect release' : q > 0.55 ? 'Good look' : q > 0.25 ? 'A little rushed' : 'Off-balance');
+    setTimeout(() => go(kind!, q), 650);
+  };
+  return (
+    <div className="clutch">
+      <small>Crunch time · {fmt(left)} left · {diff === 0 ? 'tied' : diff > 0 ? `up ${diff}` : `down ${-diff}`}</small>
+      {!kind ? <>
+        <b>Ball's in your hands. Your call.</b>
+        <div className="cplays">{PLAYS.map(([k, n, d]) => <button key={k} onClick={() => pick(k)}><b>{n}</b><small>{d}</small></button>)}</div>
+        <button className="ghost sm" onClick={skip}>Let it play out</button>
+      </> : <>
+        <b>{res ?? 'Tap in the green'}</b>
+        <div className="meter"><i className="sweet" /><em style={{ left: `${pos * 100}%` }} /></div>
+        {!res && <button className="primary" onClick={stop}>{kind === 'pass' ? 'Pass!' : 'Shoot!'}</button>}
+      </>}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { Banner, GoalsCard, HotTag, RecapCard } from './FunViews';
 import { Timeline, shareCard } from './Timeline';
 import { useEffect, useState } from 'react';
 import { gamesPerTeam, phaseLabel, standings, confOf, type Game } from '../league/league';
@@ -38,7 +39,7 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   const openPlayer = (id: string) => { setLnav({ ...leagueNav(c.world.players[id]?.lv ?? c.level), pid: id }); setSec('league'); };
   useEffect(() => { if (c.step === 'season') startBackgroundSim(c); }, [c, c.season, c.step]);
   const act = (f: (c: Career) => void) => { f(c); saveCareer(c); setV(v => v + 1); setSec('home'); };
-  const S = useSeason(c.league, { mine: c.job?.team ?? c.player.team ?? undefined, persist: () => saveCareer(c), afterDay: played => afterDay(c, played), halt: () => !!c.story?.pending, coach: c.job?.role === 'coach' });
+  const S = useSeason(c.league, { mine: c.job?.team ?? c.player.team ?? undefined, persist: () => saveCareer(c), afterDay: played => afterDay(c, played), halt: () => !!c.story?.pending, coach: c.job?.role === 'coach', player: c.job ? undefined : 'me' });
   const endSeason = async () => {
     setProg(0);
     await simOtherLeagues(c, setProg);
@@ -174,8 +175,10 @@ function Home({ c, S, teamId, panel, go, bump }: { c: Career; S: ReturnType<type
     ?? [...lg.days.slice(0, lg.day + 1)].reverse().flat().find(g => (g.home === teamId || g.away === teamId) && g.score);
   return (
     <section className="section">
+      {!c.job && <RecapCard c={c} bump={bump} />}
       {panel}
       <EventCard c={c} bump={bump} />
+      {!c.job && <Banner c={c} bump={bump} />}
       {lg.phase === 'done' && lg.champ && <Champ lg={lg} />}
       <div className="card col">
         <div className="teamline"><span className="dot" style={{ background: t.color }} /><b>{t.name}</b><span className="dim">{r.w}-{r.l} · {rank}{['th', 'st', 'nd', 'rd'][rank % 10 < 4 && Math.floor(rank / 10) !== 1 ? rank % 10 : 0]} in {conf.name}</span></div>
@@ -184,6 +187,7 @@ function Home({ c, S, teamId, panel, go, bump }: { c: Career; S: ReturnType<type
         {recent && !mineToday.some(x => x.game === recent) && <div className="wideoff col"><small className="dim">Last game</small><GameRow lg={lg} g={recent} mine action={<button onClick={() => S.openBox(recent)}>Box</button>} /></div>}
       </div>
       <Schedule c={c} teamId={teamId} />
+      {!c.job && <GoalsCard c={c} bump={bump} />}
       {c.job ? <JobPanel c={c} onChange={bump} /> : <div className="wideoff"><MeCard c={c} go={go} /></div>}
       <div className="wideoff"><Outlook c={c} /></div>
       {!c.job && <Storylines c={c} />}
@@ -227,7 +231,7 @@ function MeCard({ c, go }: { c: Career; go: (s: Section) => void }) {
   return (
     <button className="card pick" onClick={() => go('player')}>
       <div className="teamline"><span className="ovrchip">{ovr(c.player)}</span><b>{c.player.name}</b><span className="dim">Morale {Math.round(c.morale ?? 60)} · Trust {Math.round(c.trust ?? 50)}</span></div>
-      <small>{line}{c.dev.injury ? ` · Injured (${c.dev.injury.name})` : ''}</small>
+      <small><HotTag c={c} />{c.fun?.sp ? <span className="hot up">{c.fun.sp} SP</span> : null}{line}{c.dev.injury ? ` · Injured (${c.dev.injury.name})` : ''}</small>
     </button>
   );
 }

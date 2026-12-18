@@ -37,4 +37,6 @@ test('a career runs from freshman year through the draft and pros', async () => 
   console.log(c.story!.moments.map(m => `Y${m.y} ${m.text}`).join('\n'), c.story!.family, c.story!.ms);
   expect(c.world.intl?.length).toBeGreaterThan(3);
   console.log(c.summer?.map(r => r.note).join('\n'));
+  console.log('FUN', JSON.stringify({ b: c.fun?.badges, sp: c.fun?.sp, recap: c.fun?.recap }), c.news.filter(n => /goals|badges|groove|cold|points|Game-winner/.test(n)).slice(0, 8));
+  expect(c.fun?.recap).toBeTruthy();
 }, 120000);
