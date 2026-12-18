@@ -12,7 +12,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 export type SeasonSub = 'scores' | 'standings' | 'playoffs' | 'leaders';
 
 /** Simulation state shared by the quick league and the career shell. */
-export function useSeason(lg: League, opts: { mine?: string; persist: () => void; afterDay?: (played: Game[]) => void }) {
+export function useSeason(lg: League, opts: { mine?: string; persist: () => void; afterDay?: (played: Game[]) => void; halt?: () => boolean }) {
   const [, setV] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [watch, setWatch] = useState<GameResult | null>(null);
@@ -26,7 +26,7 @@ export function useSeason(lg: League, opts: { mine?: string; persist: () => void
   const run = async (stop: () => boolean) => {
     setBusy('Simming');
     let played: Game[] = [];
-    for (let n = 0; !stop() && lg.phase !== 'done' && n < 400; n++) {
+    for (let n = 0; !opts.halt?.() && !stop() && lg.phase !== 'done' && n < 400; n++) {
       played = simDay(lg);
       opts.afterDay?.(played);
       if (n % 3 === 0) { setBusy(phaseLabel(lg)); await tick(); }

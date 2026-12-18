@@ -26,7 +26,7 @@ export interface WPlayer extends Player {
   aw?: Honor[]; hof?: number;
 }
 export interface WTeam { id: string; name: string; abbr: string; color: string; lv: Level; roster: string[]; spend: number; hist?: [number, number, number, string][];
-  mode?: 'contend' | 'middle' | 'rebuild'; coach?: Coach }
+  mode?: 'contend' | 'middle' | 'rebuild'; coach?: Coach; /** retired jersey numbers */ retired?: [number, string, number][] }
 /** Head coach: style sliders from -1 to 1. */
 export interface Coach { name: string; age: number; pace: number; three: number; youth: number; since: number; w: number; l: number; titles: number }
 export interface World {

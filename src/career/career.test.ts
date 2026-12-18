@@ -1,14 +1,14 @@
 import { buy, signDeal } from './life';
 import { simDay } from '../league/league';
 import { ovr } from '../sim/generate';
-import { afterDay, chooseCollege, contractLabel, extensionOffer, requestTrade, signExtension, enterDraft, finishSeason, newCareer, nextProSeason, retire, returnToSchool, signOffer, signTwoWay, simOtherLeagues, goToCombine, doWorkout, type Career } from './career';
+import { afterDay, chooseCollege, contractLabel, extensionOffer, requestTrade, signExtension, enterDraft, finishSeason, newCareer, nextProSeason, retire, returnToSchool, signOffer, signTwoWay, simOtherLeagues, resolveEvent, goToCombine, doWorkout, type Career } from './career';
 import { money } from '../world/finance';
 
 test('a career runs from freshman year through the draft and pros', async () => {
   const c: Career = newCareer({ first: 'Test', last: 'Kid', num: 23, pos: 'SG', height: 77, arch: 'twoway', alloc: { shoot: 4, ath: 3, def: 3 } }, 3, 77);
   const log: string[] = [];
   for (let guard = 0; guard < 40 && c.step !== 'retired'; guard++) {
-    while (c.league.phase !== 'done') afterDay(c, simDay(c.league));
+    while (c.league.phase !== 'done') { afterDay(c, simDay(c.league)); if (c.story?.pending) resolveEvent(c, c.season % 2); }
     if (c.history.length < 2 || c.level === 'pro') await simOtherLeagues(c);
     finishSeason(c);
     const h = c.history.at(-1)!;
@@ -32,6 +32,9 @@ test('a career runs from freshman year through the draft and pros', async () => 
   expect(c.step).toBe('retired');
   expect(c.world.players.me.h.length).toBe(c.history.length);
   expect(c.summer?.some(r => r.kind === 'sl')).toBe(true);
+  expect(c.story!.moments.length).toBeGreaterThan(3);
+  expect(c.story!.seenEvents.length).toBeGreaterThan(3);
+  console.log(c.story!.moments.map(m => `Y${m.y} ${m.text}`).join('\n'), c.story!.family, c.story!.ms);
   expect(c.world.intl?.length).toBeGreaterThan(3);
   console.log(c.summer?.map(r => r.note).join('\n'));
 }, 120000);

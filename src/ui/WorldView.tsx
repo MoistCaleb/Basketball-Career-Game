@@ -85,6 +85,7 @@ function TeamPage({ w, t, onBack, onPlayer }: { w: World; t: WTeam; onBack: () =
         </div>
       )}
       <Roster w={w} ps={ps} pro={pro} onPlayer={onPlayer} starters />
+      {t.retired?.length ? <><h3>Retired numbers</h3><div className="chips picks">{t.retired.map(([n, name, y]) => <span key={n + name} className="via">#{n} {name} <small className="dim">Y{y}</small></span>)}</div></> : null}
       {t.hist?.length ? <>
         <h3>Franchise history</h3>
         <div className="scroll"><table className="hist"><thead><tr><th className="name">Year</th><th>W</th><th>L</th><th className="name">Result</th></tr></thead>

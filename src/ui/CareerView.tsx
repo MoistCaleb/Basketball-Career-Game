@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { phaseLabel, standings, confOf, type Game } from '../league/league';
 import {
-  afterDay, lifeOf, acceptJob, jobNextSeason, startBackgroundSim, goToCombine, doWorkout, careerTotals, chooseCollege, contractLabel, enterDraft, extensionOffer, ntcEligible, requestTrade, signExtension, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, signOffer, signTwoWay, simOtherLeagues, stageLabel, type Career,
+  afterDay, lifeOf, resolveEvent, acceptJob, jobNextSeason, startBackgroundSim, goToCombine, doWorkout, careerTotals, chooseCollege, contractLabel, enterDraft, extensionOffer, ntcEligible, requestTrade, signExtension, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, signOffer, signTwoWay, simOtherLeagues, stageLabel, type Career,
 } from '../career/career';
 import { money } from '../world/finance';
 import { WorldView } from './WorldView';
@@ -13,6 +13,7 @@ import { quitJob, ROLE } from '../career/job';
 import { PlayerCard, type PlayerSub } from './PlayerCard';
 import { leagueNav, type LeagueNav, type LeagueSub } from './WorldView';
 import { AGENTS, fameLabel } from '../career/life';
+import { eventDef, nextMilestone, STAT_WORD } from '../career/story';
 import { bigBoard, classRankings, mockDraft } from '../world/prospects';
 
 type Section = 'home' | 'player' | 'season' | 'life' | 'league';
@@ -36,7 +37,7 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   const openPlayer = (id: string) => { setLnav({ ...leagueNav(c.world.players[id]?.lv ?? c.level), pid: id }); setSec('league'); };
   useEffect(() => { if (c.step === 'season') startBackgroundSim(c); }, [c, c.season, c.step]);
   const act = (f: (c: Career) => void) => { f(c); saveCareer(c); setV(v => v + 1); setSec('home'); };
-  const S = useSeason(c.league, { mine: c.job?.team ?? c.player.team ?? undefined, persist: () => saveCareer(c), afterDay: played => afterDay(c, played) });
+  const S = useSeason(c.league, { mine: c.job?.team ?? c.player.team ?? undefined, persist: () => saveCareer(c), afterDay: played => afterDay(c, played), halt: () => !!c.story?.pending });
   const endSeason = async () => {
     setProg(0);
     await simOtherLeagues(c, setProg);
@@ -131,7 +132,7 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   const retired = c.step === 'retired';
   const lg = c.league, me = c.player.team ?? t.id;
   const sections: Section[] = retired ? ['home', 'player', 'life', 'league'] : ['home', 'player', 'season', 'life', 'league'];
-  const decision = lg.phase === 'done' && !retired;
+  const decision = (lg.phase === 'done' && !retired) || !!c.story?.pending;
 
   if (S.overlay) return S.overlay;
   let body: React.ReactNode;
@@ -173,6 +174,7 @@ function Home({ c, S, teamId, panel, go, bump }: { c: Career; S: ReturnType<type
   return (
     <section className="section">
       {panel}
+      <EventCard c={c} bump={bump} />
       {lg.phase === 'done' && lg.champ && <Champ lg={lg} />}
       <div className="card col">
         <div className="teamline"><span className="dot" style={{ background: t.color }} /><b>{t.name}</b><span className="dim">{r.w}-{r.l} · {rank}{['th', 'st', 'nd', 'rd'][rank % 10 < 4 && Math.floor(rank / 10) !== 1 ? rank % 10 : 0]} in {conf.name}</span></div>
@@ -182,6 +184,7 @@ function Home({ c, S, teamId, panel, go, bump }: { c: Career; S: ReturnType<type
       </div>
       {c.job ? <JobPanel c={c} onChange={bump} /> : <div className="wideoff"><MeCard c={c} go={go} /></div>}
       <div className="wideoff"><Outlook c={c} /></div>
+      {!c.job && <Storylines c={c} />}
       {c.summer?.filter(r => r.s === c.season).map(r => (
         <div key={r.kind} className="card col"><small className="dim">{r.kind === 'sl' ? 'Summer league' : 'International tournament'}</small>
           <div className="teamline"><b>{r.line.pts.toFixed(1)} pts · {r.line.reb.toFixed(1)} reb · {r.line.ast.toFixed(1)} ast</b>{r.kind === 'sl' ? <small className="dim">{r.line.w}-{r.line.l}</small> : r.medal !== undefined && <span>{['🥇 Gold', '🥈 Silver', '🥉 Bronze'][r.medal]}</span>}</div>
@@ -268,6 +271,37 @@ function Side({ c, sec, go, psub, setPsub, ssub, setSsub, lnav, setLnav }: SideP
     <News items={c.news} />
   </>;
   return <aside className="side">{head}{body}</aside>;
+}
+
+/** A locker-room moment or injury decision waiting on you. Simming pauses until you answer. */
+function EventCard({ c, bump }: { c: Career; bump: () => void }) {
+  const p = c.story?.pending;
+  const def = p && eventDef(p, c.dev.injury);
+  if (!p || !def) return null;
+  return (
+    <div className="card col endp"><small className="dim">{p.id === 'inj' ? 'Medical decision' : 'Locker room'}</small><b>{def.text(p.a ?? 'A teammate', p.b ?? 'another teammate')}</b>
+      {def.opts.map((o, i) => <button key={i} className="grow pickrow" onClick={() => { resolveEvent(c, i); bump(); }}><div className="gteams"><b>{o.label}</b><small>{o.note}</small></div></button>)}
+    </div>
+  );
+}
+
+/** Rival, milestone watch and contract year. */
+function Storylines({ c }: { c: Career }) {
+  const st = c.story;
+  if (!st || c.step === 'retired') return null;
+  const rv = st.rival ? c.world.players[st.rival] : undefined;
+  const ms = c.level === 'pro' ? nextMilestone(st, c.player, c.league) : undefined;
+  const rt = st.rivalTeam ? c.league.teams.find(t => t.id === st.rivalTeam) : undefined;
+  const cy = c.level === 'pro' && c.player.c?.yrs === 1 && c.player.c.kind !== 'two-way';
+  if (!rv && !ms && !rt && !cy) return null;
+  return (
+    <div className="card col"><small className="dim">Storylines</small>
+      {rv && <div className="teamline"><b>Rival: {rv.name}</b><small className="dim">{rv.pos} · {ovr(rv)} OVR · head-to-head {st.h2h[0]}-{st.h2h[1]}</small></div>}
+      {rt && <div className="teamline"><b>Revenge watch: {rt.name}</b><small className="dim">ended your last season</small></div>}
+      {ms && <div className="teamline"><b>{ms.left.toLocaleString()} {STAT_WORD[ms.s]} from {ms.n.toLocaleString()}</b><small className="dim">career milestone</small></div>}
+      {cy && <div className="teamline"><b>Contract year</b><small className="dim">a big season means a big payday</small></div>}
+    </div>
+  );
 }
 
 /** Where scouts have you: recruiting rank in high school, draft range in college. */

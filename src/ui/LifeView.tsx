@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { lifeOf, myWTeam, setAgent, type Career } from '../career/career';
+import { lifeOf, myWTeam, setAgent, storyOf, type Career } from '../career/career';
+import { portfolio, VENTURES } from '../career/story';
 import { AGENTS, buy, fameLabel, ITEMS, marketLabel, resale, sell, signDeal, TAX, upkeep, type Slot } from '../career/life';
 import { money } from '../world/finance';
 
@@ -54,6 +55,18 @@ export function LifeView({ c, onChange }: { c: Career; onChange: () => void }) {
       ))}
       {l.deals.map(d => <div key={d.brand} className="card"><div className="fill"><b>{d.brand}</b><small>{money(d.amt)}/yr · {d.yrs} yr{d.yrs > 1 ? 's' : ''} left</small></div><small className="dim">Active</small></div>)}
       {c.level !== 'hs' && !l.offers?.length && !l.deals.length && <p className="dim">No brands calling yet. Build some fame.</p>}
+
+      <h2>Investments <small className="dim">{money(portfolio(c.story))}</small></h2>
+      {VENTURES.map(v => { const amt = c.story?.invest[v.id] ?? 0; return (
+        <div key={v.id} className="card"><div className="fill"><b>{v.name}</b><small>{v.desc}{amt ? ` · holding ${money(amt)}` : ''}</small></div>
+          {[1e5, 1e6, 5e6].filter(x => x <= l.cash).slice(-1).map(x => <button key={x} onClick={() => act(() => { const st = storyOf(c); st.invest[v.id] = (st.invest[v.id] ?? 0) + x; l.cash -= x; })}>+{money(x)}</button>)}
+          {amt > 0 && <button onClick={() => act(() => { const st = storyOf(c); l.cash += st.invest[v.id]; delete st.invest[v.id]; })}>Sell</button>}
+        </div>
+      ); })}
+      <small className="dim">Returns land at the start of each season. Some years are ugly.</small>
+
+      {c.story && (c.story.family.partner || c.story.jerseys.length > 0) && <div className="card col"><small className="dim">Family</small>
+        <b>{c.story.family.married ? `Married to ${c.story.family.partner}` : c.story.family.partner ? `Dating ${c.story.family.partner}` : 'Single'}{c.story.family.kids ? ` · ${c.story.family.kids} kid${c.story.family.kids > 1 ? 's' : ''}` : ''}</b></div>}
 
       <h2>Lifestyle</h2>
       <div className="seg">{SLOTS.map(([k, n]) => <button key={k} className={slot === k ? 'on' : ''} onClick={() => setSlot(k)}>{n}</button>)}</div>
