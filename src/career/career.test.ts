@@ -1,6 +1,6 @@
 import { simDay } from '../league/league';
 import { ovr } from '../sim/generate';
-import { afterDay, chooseCollege, contractLabel, extensionOffer, requestTrade, signExtension, enterDraft, finishSeason, newCareer, nextProSeason, retire, returnToSchool, signOffer, signTwoWay, simOtherLeagues, type Career } from './career';
+import { afterDay, chooseCollege, contractLabel, extensionOffer, requestTrade, signExtension, enterDraft, finishSeason, newCareer, nextProSeason, retire, returnToSchool, signOffer, signTwoWay, simOtherLeagues, goToCombine, doWorkout, type Career } from './career';
 import { money } from '../world/finance';
 
 test('a career runs from freshman year through the draft and pros', async () => {
@@ -13,9 +13,10 @@ test('a career runs from freshman year through the draft and pros', async () => 
     const h = c.history.at(-1)!;
     log.push(`${h.level} age ${h.age} ovr ${h.ovr} ${h.gp}gp ${h.min.toFixed(0)}min ${h.pts.toFixed(1)}ppg ${h.rec} ${h.result}`);
     if (c.step === 'recruit') { log.push('offers ' + c.offers!.map(o => `${o.name} ${o.stars}* ${o.role}`).join(', ')); chooseCollege(c, c.offers![0].idx); }
-    else if (c.step === 'collegeChoice') { if (c.yearAtLevel >= 2) enterDraft(c); else returnToSchool(c); }
-    else if (c.step === 'draft') enterDraft(c);
-    else if (c.step === 'ineligible') signTwoWay(c);
+    else if (c.step === 'collegeChoice') { if (c.yearAtLevel >= 2) goToCombine(c); else returnToSchool(c); }
+    else if (c.step === 'draft') goToCombine(c);
+    if (c.step === 'combine') { doWorkout(c, c.world.teams.pro[0].id); expect(c.workouts!.length).toBe(1); enterDraft(c); }
+    if (c.step === 'ineligible') signTwoWay(c);
     else if (c.step === 'proChoice') {
       if (extensionOffer(c)) { signExtension(c); log.push('  extension ' + contractLabel(c)); }
       if (c.yearAtLevel === 2) requestTrade(c);

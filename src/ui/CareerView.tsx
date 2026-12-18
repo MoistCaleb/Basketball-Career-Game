@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { phaseLabel, standings, confOf, type Game } from '../league/league';
 import {
-  afterDay, startBackgroundSim, careerTotals, chooseCollege, contractLabel, enterDraft, extensionOffer, ntcEligible, requestTrade, signExtension, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, signOffer, signTwoWay, simOtherLeagues, stageLabel, type Career,
+  afterDay, startBackgroundSim, goToCombine, doWorkout, careerTotals, chooseCollege, contractLabel, enterDraft, extensionOffer, ntcEligible, requestTrade, signExtension, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, signOffer, signTwoWay, simOtherLeagues, stageLabel, type Career,
 } from '../career/career';
 import { money } from '../world/finance';
 import { WorldView } from './WorldView';
@@ -9,6 +9,7 @@ import { ovr } from '../sim/generate';
 import { Champ, GameItem, GameRow, SeasonTab, SimBar, useSeason, type SeasonSub } from './LeagueView';
 import { PlayerCard, type PlayerSub } from './PlayerCard';
 import { leagueNav, type LeagueNav } from './WorldView';
+import { bigBoard, classRankings, mockDraft } from '../world/prospects';
 
 type Section = 'home' | 'player' | 'season' | 'league';
 const ICON: Record<Section, string> = {
@@ -60,12 +61,37 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   );
   else if (c.step === 'collegeChoice') panel = (
     <div className="card col endp"><h3>Stay or go?</h3><p className="dim">Draft projection: <b>{projection()}</b> · OVR {ovr(c.player)} · Potential {scoutGrade(c)}</p>
-      <div className="actions"><button className="primary" onClick={() => act(enterDraft)}>Declare for the draft</button><button onClick={() => act(returnToSchool)}>Return to school</button></div></div>
+      <div className="actions"><button className="primary" onClick={() => act(goToCombine)}>Declare for the draft</button><button onClick={() => act(returnToSchool)}>Return to school</button></div></div>
   );
   else if (c.step === 'draft') panel = (
     <div className="card col endp"><h3>Draft night</h3><p className="dim">College eligibility is done. Projection: <b>{projection()}</b></p>
-      <button className="primary" onClick={() => act(enterDraft)}>Enter the draft</button></div>
+      <button className="primary" onClick={() => act(goToCombine)}>Head to the combine</button></div>
   );
+  else if (c.step === 'combine') {
+    const k = c.combine!;
+    const mock = mockDraft(c.world, undefined, true);
+    const at = mock.findIndex(x => x.p.id === 'me');
+    const lo = Math.max(0, (at < 0 ? 45 : at) - 5);
+    const teams = [...new Set(mock.slice(lo, lo + 12).map(x => x.own))].slice(0, 8);
+    const done = c.workouts ?? [];
+    const ft = (h: number) => `${Math.floor(h / 12)}'${Math.round((h % 12) * 4) / 4}"`;
+    panel = (
+      <div className="card col endp"><h3>Draft combine</h3>
+        <p className="dim">Projected: <b>{at < 0 ? 'Undrafted' : `Pick ${at + 1}`}</b> · Stock {k.delta >= 1 ? 'rising' : k.delta <= -1 ? 'slipping' : 'steady'} ({k.delta > 0 ? "+" : ""}{Math.round(k.delta)})</p>
+        <div className="highs">{[['Height (barefoot)', ft(k.barefoot)], ['Wingspan', ft(k.wingspan)], ['Standing reach', ft(k.reach)], ['Max vertical', `${k.vertical}"`], ['Lane agility', `${k.lane}s`], ['3/4 court sprint', `${k.sprint}s`], ['Shooting drill', `${k.shooting}/25`]].map(([a, b]) => <div key={a}><small>{a}</small><b>{b}</b></div>)}</div>
+        <b>Private workouts <small className="dim">({done.length}/3) · teams picking near your range</small></b>
+        <div className="list">{teams.map(id => {
+          const t = c.world.teams.pro.find(x => x.id === id)!, r = done.find(x => x.team === id);
+          return (
+            <button key={id} className="grow pickrow" disabled={!!r || done.length >= 3} onClick={() => act(x => { doWorkout(x, id); x.step = 'combine'; })}>
+              <span className="dot" style={{ background: t.color }} /><div className="gteams"><b>{t.name}</b><small>Picks {mock.filter(x => x.own === id).map(x => x.pick).join(', ')}</small></div>
+              <b className={r ? (r.boost > 0 ? 'pos' : 'neg') : 'dim'}>{r ? r.grade : 'Work out'}</b>
+            </button>
+          );
+        })}</div>
+        <button className="primary" onClick={() => act(enterDraft)}>Go to draft night</button></div>
+    );
+  }
   else if (c.step === 'ineligible') panel = (
     <div className="card col endp"><h3>Scholarship revoked</h3><p className="dim">GPA {c.dev.gpa.toFixed(2)}. You're academically ineligible, so your college career is over.</p>
       <button className="primary" onClick={() => act(signTwoWay)}>Sign a two-way pro contract</button></div>
@@ -101,7 +127,7 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   let body: React.ReactNode;
   if (sec === 'player') body = <PlayerCard c={c} view={psub} setView={setPsub} onChange={() => { saveCareer(c); setV(v => v + 1); }} />;
   else if (sec === 'season' && !retired) body = <SeasonTab s={S} sub={ssub} setSub={setSsub} onPlayer={openPlayer} />;
-  else if (sec === 'league') body = <WorldView w={c.world} myTeam={c.player.team ?? undefined} level={c.level} nav={lnav} setNav={setLnav} />;
+  else if (sec === 'league') body = <WorldView w={c.world} myTeam={c.player.team ?? undefined} level={c.level} live={c.league} nav={lnav} setNav={setLnav} />;
   else body = retired ? <RetiredHome c={c} /> : <Home c={c} S={S} teamId={me} panel={decision ? panel : null} go={setSec} />;
 
   return (
@@ -147,10 +173,26 @@ function Home({ c, S, teamId, panel, go }: { c: Career; S: ReturnType<typeof use
         <div className="teamline"><span className="ovrchip">{ovr(c.player)}</span><b>{c.player.name}</b><span className="dim">Morale {Math.round(c.morale ?? 60)} · Trust {Math.round(c.trust ?? 50)}</span></div>
         <small>{line}{c.dev.injury ? ` · Injured (${c.dev.injury.name})` : ''}</small>
       </button>
+      <Outlook c={c} />
       <h2>News</h2>
       <ul className="news">{c.news.slice(0, 12).map((n, i) => <li key={i}>{n}</li>)}</ul>
     </section>
   );
+}
+
+/** Where scouts have you: recruiting rank in high school, draft range in college. */
+function Outlook({ c }: { c: Career }) {
+  const w = c.world;
+  if (c.level === 'hs') {
+    const grad = w.year + (4 - c.yearAtLevel);
+    const r = classRankings(w, grad).find(x => x.p.id === 'me');
+    return r ? <div className="card col"><small className="dim">Recruiting · Class of Y{grad}</small><div className="teamline"><b>#{r.rank} nationally</b><span className="stars">{'★'.repeat(r.stars)}</span></div></div> : null;
+  }
+  if (c.level === 'college') {
+    const b = bigBoard(w, true).find(x => x.p.id === 'me');
+    return <div className="card col"><small className="dim">Draft outlook</small><b>{b ? `#${b.rank} on the big board` : 'Not on draft boards yet'}</b><small className="dim">{b ? (b.rank <= 14 ? 'Lottery range' : b.rank <= 30 ? 'First round' : 'Second round') : 'Keep producing to get noticed'}</small></div>;
+  }
+  return null;
 }
 
 function RetiredHome({ c }: { c: Career }) {

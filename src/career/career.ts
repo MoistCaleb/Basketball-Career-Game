@@ -5,6 +5,7 @@ import { newLeague, seasonResult, simDay, type LogRow, standings, team, POSITION
 import { devBonus, teamYouth, genWorld, leagueFor, offseason as worldOffseason, playersOf, payroll, recordSeason, teamRating, LV, type World, type WPlayer, type WTeam } from '../world/world';
 import * as F from '../world/finance';
 import { forceTrade, tradeWindow } from '../world/trades';
+import { runCombine, workout, type Combine } from '../world/prospects';
 import { allStar, considerHof, HONOR, hofScore, HOF_LINE } from '../world/awards';
 import { ceilFloor, ceilOvr, dailyGrowth, initDev, newSeasonDev, offseason, scoutRange, type Dev } from './dev';
 
@@ -29,7 +30,7 @@ export interface CreateInput { first: string; last: string; num: number; pos: Po
 
 export interface SeasonLine { season: number; age: number; level: Level; team: string; color: string; gp: number; min: number; pts: number; reb: number; ast: number; ovr: number; rec: string; result: string }
 
-export type Step = 'season' | 'recruit' | 'collegeChoice' | 'draft' | 'proChoice' | 'freeAgent' | 'ineligible' | 'retired';
+export type Step = 'season' | 'recruit' | 'collegeChoice' | 'draft' | 'combine' | 'proChoice' | 'freeAgent' | 'ineligible' | 'retired';
 export interface FaOffer { team: string; name: string; color: string; amt: number; yrs: number; kind: F.Contract['kind']; role: string }
 export interface Career {
   v: 2; seed: number; season: number; world: World; earnings: number;
@@ -40,6 +41,7 @@ export interface Career {
   faOffers?: FaOffer[];
   deadline?: number; allStar?: number;
   /** every game the user played, by season */ logs?: { season: number; lv: Level; team: string; rows: LogRow[] }[];
+  combine?: Combine; workouts?: ReturnType<typeof workout>[]; wing?: number;
   /** 0-100 */ morale?: number; trust?: number; tradeReq?: boolean;
   nextSeed?: number;
   draft?: { pick: number | null; team: string };
@@ -195,7 +197,8 @@ export function finishSeason(c: Career) {
 /** Advance the whole world one year (draft, free agency, retirements, CBA). */
 function worldYear(c: Career, meDeclares = false) {
   const before = c.player.team;
-  const res = worldOffseason(c.world, new Rng((c.seed ^ (c.world.year * 2654435761)) >>> 0), { me: 'me', meDeclares });
+  const meBoost = Object.fromEntries((c.workouts ?? []).map(x => [x.team, x.boost]));
+  const res = worldOffseason(c.world, new Rng((c.seed ^ (c.world.year * 2654435761)) >>> 0), { me: 'me', meDeclares, meAdj: c.combine?.delta, meBoost });
   const draftNews = res.draft.slice(0, 3).map(d => `Pick ${d.pick}: ${c.world.players[d.id]?.name} to the ${c.world.teams.pro.find(t => t.id === d.team)?.name}.`);
   c.news.unshift(...res.news.slice(-1), ...draftNews);
   if (before && c.player.lv === 'pro' && c.player.team && before !== c.player.team) c.news.unshift(`You've been traded to the ${c.world.teams.pro.find(t => t.id === c.player.team)!.name}.`);
@@ -330,9 +333,27 @@ export function chooseCollege(c: Career, idx: number) {
 
 export function returnToSchool(c: Career) { worldYear(c); startSeason(c, 'college', c.teamIdx, c.yearAtLevel + 1); }
 
+/** Declaring: off to the combine first. */
+export function goToCombine(c: Career) {
+  c.wing ??= Math.round(new Rng(c.seed + 4242).normal(3, 2.5) * 4) / 4;
+  c.combine = runCombine(c.player, c.wing, (c.seed + c.season * 17) >>> 0);
+  c.workouts = [];
+  c.step = 'combine';
+  const d = c.combine.delta;
+  c.news.unshift(`Combine: ${c.combine.vertical}" vertical, ${ftIn(c.combine.wingspan)} wingspan. Draft stock ${d >= 1 ? 'rising' : d <= -1 ? 'slipping' : 'holding steady'}.`);
+}
+const ftIn = (h: number) => `${Math.floor(h / 12)}'${Math.round((h % 12) * 4) / 4}"`;
+export function doWorkout(c: Career, team: string) {
+  if ((c.workouts ?? []).length >= 3 || c.workouts?.some(x => x.team === team)) return;
+  const r = workout(c.player, team, (c.seed + c.season) >>> 0);
+  (c.workouts ??= []).push(r);
+  c.news.unshift(`Workout for the ${c.world.teams.pro.find(t => t.id === team)?.name}: ${r.grade.toLowerCase()}.`);
+}
+
 /** Enter the real draft against every other prospect in the world. */
 export function enterDraft(c: Career) {
   const res = worldYear(c, true);
+  c.combine = undefined; c.workouts = undefined;
   const mine = res.draft.find(d => d.id === 'me');
   const me = c.player;
   if (mine) {

@@ -7,17 +7,19 @@ import { pickLabel } from '../world/trades';
 import { careerLeaders, HONOR, honorCount, STAT_LABEL } from '../world/awards';
 import { coachStyle, depth, historyLines, payroll, teamRating, type World, type WPlayer, type WTeam } from '../world/world';
 import { Ratings } from './PlayerCard';
+import { ProspectsView } from './ProspectsView';
+import type { League } from '../league/league';
 
 const LVL: Record<Level, string> = { hs: 'HS', college: 'College', pro: 'Pro' };
 const ft = (h: number) => `${Math.floor(h / 12)}'${h % 12}"`;
 const f1 = (n: number) => n.toFixed(1);
 const pct = (n: number) => (n ? (n * 100).toFixed(0) : '–');
 
-export type LeagueSub = 'teams' | 'fa' | 'history' | 'office';
+export type LeagueSub = 'teams' | 'fa' | 'prospects' | 'history' | 'office';
 export interface LeagueNav { sub: LeagueSub; lv: Level; teamId: string | null; pid: string | null; from?: LeagueNav }
 export const leagueNav = (lv: Level): LeagueNav => ({ sub: 'teams', lv, teamId: null, pid: null });
 
-export function WorldView({ w, myTeam, level, nav: navIn, setNav: setNavIn }: { w: World; myTeam?: string; level: Level; nav?: LeagueNav; setNav?: (n: LeagueNav) => void }) {
+export function WorldView({ w, myTeam, level, live, nav: navIn, setNav: setNavIn }: { w: World; myTeam?: string; level: Level; live?: League; nav?: LeagueNav; setNav?: (n: LeagueNav) => void }) {
   const [own, setOwn] = useState<LeagueNav>(() => leagueNav(level));
   const nav = navIn ?? own, setNav = setNavIn ?? setOwn;
   const { sub, lv, teamId, pid } = nav;
@@ -33,13 +35,14 @@ export function WorldView({ w, myTeam, level, nav: navIn, setNav: setNavIn }: { 
   return (
     <section className="world">
       <div className="seg">
-        {(['teams', 'fa', 'history', 'office'] as LeagueSub[]).map(k => <button key={k} className={sub === k ? 'on' : ''} onClick={() => setSub(k)}>{k === 'teams' ? 'Teams' : k === 'fa' ? 'Free agents' : k === 'history' ? 'History' : 'Office'}</button>)}
+        {(['teams', 'fa', 'prospects', 'history', 'office'] as LeagueSub[]).map(k => <button key={k} className={sub === k ? 'on' : ''} onClick={() => setSub(k)}>{k === 'teams' ? 'Teams' : k === 'fa' ? 'FAs' : k === 'prospects' ? 'Prospects' : k === 'history' ? 'History' : 'Office'}</button>)}
       </div>
       {sub === 'teams' && !t && <>
         <div className="seg">{(['pro', 'college', 'hs'] as Level[]).map(l => <button key={l} className={lv === l ? 'on' : ''} onClick={() => setLv(l)}>{LVL[l]}</button>)}</div>
         <TeamList w={w} lv={lv} mine={myTeam} onPick={setTeamId} />
       </>}
       {sub === 'teams' && t && <TeamPage w={w} t={t} onBack={() => setTeamId(null)} onPlayer={setPid} />}
+      {sub === 'prospects' && <ProspectsView w={w} live={live} onPlayer={setPid} />}
       {sub === 'fa' && <Roster w={w} ps={w.fa.map(id => w.players[id]).filter(Boolean).sort((a, b) => ovr(b) - ovr(a)).slice(0, 60)} pro onPlayer={setPid} />}
       {sub === 'history' && <History w={w} onPlayer={setPid} />}
       {sub === 'office' && <Office w={w} />}

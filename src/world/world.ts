@@ -204,7 +204,8 @@ const join = (w: World, p: WPlayer, t: WTeam) => {
 };
 const del = (w: World, id: string) => { remove(w, id); delete w.players[id]; };
 
-export interface OffseasonOpts { me?: string; meDeclares?: boolean; keepMe?: boolean }
+/** meAdj: combine result for the user's draft stock; meBoost: per-team bumps from workouts. */
+export interface OffseasonOpts { me?: string; meDeclares?: boolean; keepMe?: boolean; meAdj?: number; meBoost?: Record<string, number> }
 export interface OffseasonResult { draft: { pick: number; id: string; team: string }[]; news: string[] }
 
 /** The whole basketball world moves forward one year. The user's player is never moved automatically. */
@@ -259,14 +260,17 @@ export function offseason(w: World, rng: Rng, o: OffseasonOpts = {}): OffseasonR
   // draft: worst teams pick first
   const order = (w.last.pro ?? [...proTeams].sort((a, b) => teamRating(w, a) - teamRating(w, b)).map(t => t.id).reverse()).slice().reverse();
   const score = (p: WPlayer) => ovr(p) + (p.pot - ovr(p)) * 0.45 - (p.age - 19) * 1.2;
-  const board = pool.map(p => ({ p, s: score(p) + rng.normal(0, 1.5) })).sort((a, b) => b.s - a.s);
+  const board = pool.map(p => ({ p, s: score(p) + rng.normal(0, 1.5) + (p.id === me ? o.meAdj ?? 0 : 0) })).sort((a, b) => b.s - a.s);
   const draft: OffseasonResult['draft'] = [];
   for (let pick = 1; pick <= 60 && board.length; pick++) {
     const orig = order[(pick - 1) % 30];
     ensurePicks(w);
     const own = w.picks!.find(x => x.y === w.year && x.r === (pick <= 30 ? 1 : 2) && x.orig === orig)?.own ?? orig;
     const t = proTeams.find(x => x.id === own)!;
-    const { p } = board.shift()!;
+    // a team that loved the user's workout may reach for him
+    const mi = board.findIndex(x => x.p.id === me);
+    const reach = mi > 0 && board[mi].s + (o.meBoost?.[t.id] ?? 0) >= board[0].s;
+    const { p } = reach ? board.splice(mi, 1)[0] : board.shift()!;
     join(w, p, t);
     p.lv = 'pro'; p.yos = 0; p.dr = [w.year, pick];
     const amt = F.rookieScale(w.cba, pick);

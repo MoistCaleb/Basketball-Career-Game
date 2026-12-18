@@ -237,3 +237,5 @@ button.on { border-color: var(--accent); color: var(--accent); }
 .highs small { font-size: 11px; color: var(--dim); } .highs b { font-size: 20px; font-variant-numeric: tabular-nums; }
 .hist .pos { color: #7fd99a; } .hist .neg { color: #ff8f8f; }
 .hist tr.po td:first-child { box-shadow: inset 2px 0 0 #ffd23f; }
+.hrow.mine { background: rgba(255, 138, 42, .12); }
+.pickrow b.pos { color: #7fd99a; } .pickrow b.neg { color: #ff8f8f; }
