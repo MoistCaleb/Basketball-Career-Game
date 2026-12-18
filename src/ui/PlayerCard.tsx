@@ -1,5 +1,5 @@
 import { careerTotals, gamesPerWeek, scoutGrade, type Career } from '../career/career';
-import { curveHint, FOCUS_LABEL, injuryGames, type Focus } from '../career/dev';
+import { curveHint, FOCUS_LABEL, injuryGames, INTENSITY, practiceShare, SCHOOL, type Focus, type Intensity, type School } from '../career/dev';
 import { GROUPS } from '../career/career';
 import { ovr } from '../sim/generate';
 import type { Player, RatingKey } from '../sim/types';
@@ -43,11 +43,24 @@ export function PlayerCard({ c, onChange }: { c: Career; onChange: () => void })
       </div>
       {d.injury && <div className="inj">Injured: {d.injury.name} · out about {injuryGames(d.injury, gamesPerWeek(c.level))} more game{injuryGames(d.injury, gamesPerWeek(c.level)) === 1 ? '' : 's'}</div>}
       {c.step !== 'retired' && (
-        <div className="field">
-          <h3>Training focus <small>{d.focus === 'rest' ? 'Slower growth, half the injury risk' : d.focus === 'balanced' ? 'Even growth across the board' : 'Faster growth here, slower elsewhere'}</small></h3>
+        <div className="train">
+          <h3>Training <small>{Math.round(practiceShare(c.level, d.school) * 100)}% of practice time on skills{c.level !== 'pro' ? `, ${Math.round((1 - practiceShare(c.level, d.school)) * 100)}% on school` : ''}</small></h3>
+          <div className="seg">{(Object.keys(INTENSITY) as Intensity[]).map(k => (
+            <button key={k} className={k === d.intensity ? 'on' : ''} onClick={() => { d.intensity = k; onChange(); }}>{INTENSITY[k].label}</button>
+          ))}</div>
+          <small className="dim">{d.intensity === 'hard' ? 'Faster growth and a rising ceiling, but more injuries.' : d.intensity === 'light' ? 'Fewer injuries, slower growth, and scouts notice the effort.' : 'Steady growth, normal injury risk.'}</small>
           <div className="chips">{(Object.keys(FOCUS_LABEL) as Focus[]).map(f => (
             <button key={f} className={f === d.focus ? 'on' : ''} onClick={() => { d.focus = f; onChange(); }}>{FOCUS_LABEL[f]}</button>
           ))}</div>
+          {c.level === 'hs' && <p className="dim">School is mandatory: IQ grows every week, but skills get half the practice time.</p>}
+          {c.level === 'college' && (
+            <>
+              <div className="seg">{(Object.keys(SCHOOL) as School[]).map(k => (
+                <button key={k} className={k === d.school ? 'on' : ''} onClick={() => { d.school = k; onChange(); }}>{SCHOOL[k].label}</button>
+              ))}</div>
+              <p className={d.gpa < 2.2 ? 'gpa warn' : 'gpa'}>GPA <b>{d.gpa.toFixed(2)}</b> · {d.gpa < 2.0 ? 'Ineligible risk: under 2.0 at season’s end can cost your scholarship' : d.gpa < 2.2 ? 'Academic warning' : 'Eligible'}</p>
+            </>
+          )}
         </div>
       )}
       <h3>Ratings <small>changes this season shown beside each rating</small></h3>

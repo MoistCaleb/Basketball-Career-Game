@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  afterDay, careerTotals, chooseCollege, enterDraft, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, stageLabel, type Career,
+  afterDay, careerTotals, chooseCollege, enterDraft, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, signTwoWay, stageLabel, type Career,
 } from '../career/career';
 import { ovr } from '../sim/generate';
 import { LeagueView } from './LeagueView';
@@ -47,6 +47,10 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   else if (c.step === 'draft') panel = (
     <div className="card col endp"><h3>Draft night</h3><p className="dim">College eligibility is done. Projection: <b>{projection()}</b></p>
       <button className="primary" onClick={() => act(enterDraft)}>Enter the draft</button></div>
+  );
+  else if (c.step === 'ineligible') panel = (
+    <div className="card col endp"><h3>Scholarship revoked</h3><p className="dim">GPA {c.dev.gpa.toFixed(2)}. You're academically ineligible, so your college career is over.</p>
+      <button className="primary" onClick={() => act(signTwoWay)}>Sign a two-way pro contract</button></div>
   );
   else if (c.step === 'proChoice') panel = (
     <div className="card col endp"><h3>Offseason</h3><p className="dim">Age {c.player.age} · OVR {ovr(c.player)}</p>
