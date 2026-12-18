@@ -1,4 +1,4 @@
-import { RIM_X } from './engine';
+import { RIM_X, orebReset } from './engine';
 import { Rng } from './rng';
 import type { GameEvent, GameResult, Player } from './types';
 
@@ -371,4 +371,24 @@ export function clockAt(g: GameResult, period: number, gt: number) {
   const { periods, periodSec, otSec } = g.config;
   const end = period <= periods ? period * periodSec : periods * periodSec + (period - periods) * otSec;
   return Math.max(0, end - gt);
+}
+
+const resets = new WeakMap<GameResult, { t: number; full: number }[]>();
+/** Shot clock seconds at game time gt (null when off: dead ball or clock shorter than shot clock). */
+export function shotClockAt(g: GameResult, ev: number, gt: number): number | null {
+  let r = resets.get(g);
+  if (!r) {
+    r = [];
+    let cur = { t: 0, full: g.config.shotClock };
+    for (const e of g.events) {
+      if (e.type === 'periodStart' || e.type === 'steal' || e.type === 'turnover' || (e.type === 'shot' && e.made) || (e.type === 'ft' && e.made)) cur = { t: e.t, full: g.config.shotClock };
+      else if (e.type === 'rebound') cur = { t: e.t, full: e.off ? orebReset(g.config) : g.config.shotClock };
+      r.push(cur);
+    }
+    resets.set(g, r);
+  }
+  const e = g.events[ev];
+  if (e.type === 'periodEnd' || e.type === 'final') return null;
+  const v = Math.max(0, r[ev].full - (gt - r[ev].t));
+  return v > clockAt(g, e.period, gt) ? null : v;
 }

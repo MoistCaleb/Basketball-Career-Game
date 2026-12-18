@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { boxFromEvents } from '../sim/box';
-import { buildReplay, clockAt, sampleReplay } from '../sim/playback';
+import { buildReplay, clockAt, sampleReplay, shotClockAt } from '../sim/playback';
 import type { GameResult } from '../sim/types';
 import { BoxScore } from './BoxScore';
 import { drawCourt } from './court';
 import { buildFx } from './fx';
 
-const SPEEDS = [1, 2, 4, 8, 16];
+const SPEEDS = [2, 4, 8, 16];
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 export function Viewer({ game, onExit }: { game: GameResult; onExit: () => void }) {
@@ -49,13 +49,14 @@ export function Viewer({ game, onExit }: { game: GameResult; onExit: () => void 
   const { periods } = game.config;
   const pLabel = e.period > periods ? `OT${e.period - periods}` : periods === 2 ? `H${e.period}` : `Q${e.period}`;
   const [h, a] = game.teams;
+  const sc = shotClockAt(game, ev, gt);
 
   return (
     <div className="viewer">
       <header className="scoreboard">
         <button className="ghost" onClick={onExit} aria-label="Back">‹</button>
         <div className="team"><span className="dot" style={{ background: h.color }} />{h.abbr}<b>{e.score[0]}</b></div>
-        <div className="clock">{e.type === 'final' ? 'FINAL' : <>{pLabel} <span>{fmt(clockAt(game, e.period, gt))}</span></>}</div>
+        <div className="clock">{e.type === 'final' ? 'FINAL' : <>{pLabel} <span>{fmt(clockAt(game, e.period, gt))}</span>{sc !== null && <em className={sc < 5 ? 'low' : ''}>{Math.ceil(sc)}</em>}</>}</div>
         <div className="team"><b>{e.score[1]}</b>{a.abbr}<span className="dot ring" style={{ borderColor: a.color }} /></div>
       </header>
       <div className="court"><canvas ref={cv} /></div>

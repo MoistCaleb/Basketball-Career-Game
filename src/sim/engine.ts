@@ -153,6 +153,8 @@ class Game {
     const O = this.on[off], D = this.on[def];
     const rng = this.rng;
     const left = () => this.periodEnd - this.t;
+    const t0 = this.t, full = start === 'oreb' ? orebReset(this.cfg) : this.cfg.shotClock;
+    const sc = () => full - (this.t - t0);
     let holder: Player;
     let slot: number;
     let passer: Player | null = null;
@@ -179,7 +181,7 @@ class Game {
     const nPass = start === 'oreb' ? rng.int(0, 2) : rng.weighted([0, 1, 2, 3, 4], n => [0.15, 0.3, 0.3, 0.17, 0.08][n]);
     for (let i = 0; i < nPass; i++) {
       const dt = rng.range(2.2, 4.5) * this.pace;
-      if (left() < dt + 2) break;
+      if (left() < dt + 2 || sc() < dt + 3) break;
       const stealer = D[slot];
       const pTO = 0.028 + (this.r(stealer, 'stl') - this.r(holder, 'pass')) * 0.0004;
       if (rng.chance(pTO)) { this.t += dt / 2; return this.turnover(off, holder, stealer, 'bad pass'); }
@@ -203,7 +205,8 @@ class Game {
       this.foul(def, fouler, `${this.tag(fouler)} reaching foul`);
       if (this.teamFouls[def] >= this.cfg.bonus) return this.freeThrows(off, holder, 2);
     }
-    this.t += rng.range(2, 4.5) * this.pace;
+    if (sc() < 0.6 && left() > full) { this.t = t0 + full; return this.turnover(off, holder, null, 'shot clock violation'); }
+    this.t += Math.min(rng.range(2, 4.5) * this.pace, Math.max(0.2, sc() - 0.4));
     if (this.t > this.periodEnd - 0.2) this.t = this.periodEnd - 0.2;
     const r = holder.r;
     const type = rng.weighted<ShotType>(['rim', 'mid', 'three'], k =>
@@ -292,3 +295,6 @@ class Game {
   }
 }
 
+
+/** Shot clock after an offensive rebound. */
+export const orebReset = (cfg: SimConfig) => Math.min(cfg.shotClock, cfg.level === 'pro' ? 14 : cfg.level === 'college' ? 20 : cfg.shotClock);
