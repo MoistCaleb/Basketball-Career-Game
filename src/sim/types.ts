@@ -13,6 +13,7 @@ export type RatingKey = keyof Ratings;
 export interface Player {
   id: string; name: string; num: number; pos: Pos;
   age: number; height: number; r: Ratings;
+  inj?: number;         // >0: injured, unavailable
 }
 
 /** players[0..4] are starters in PG..C order; rest is bench by depth. */

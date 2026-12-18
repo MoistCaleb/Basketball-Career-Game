@@ -1,7 +1,8 @@
 import { genPlayer, ovr } from '../sim/generate';
 import { Rng } from '../sim/rng';
 import type { Level, Player, Pos, RatingKey } from '../sim/types';
-import { newLeague, rating, standings, team, type League } from '../league/league';
+import { newLeague, rating, standings, team, POSITIONS_ORDER, type Game, type League } from '../league/league';
+import { dailyGrowth, initDev, newSeasonDev, offseason, scoutRange, type Dev } from './dev';
 
 export type Archetype = 'shot' | 'sniper' | 'slasher' | 'playmaker' | 'lockdown' | 'twoway' | 'stretch' | 'post' | 'protector';
 export const ARCHETYPES: Record<Archetype, { label: string; desc: string; pos: Pos[]; keys: RatingKey[] }> = {
@@ -15,14 +16,8 @@ export const ARCHETYPES: Record<Archetype, { label: string; desc: string; pos: P
   post: { label: 'Post Scorer', desc: 'Footwork and touch on the block', pos: ['PF', 'C'], keys: ['ins', 'oreb', 'iq'] },
   protector: { label: 'Rim Protector', desc: 'Blocks shots and owns the glass', pos: ['PF', 'C'], keys: ['blk', 'intD', 'dreb'] },
 };
-export const GROUPS: { key: string; label: string; keys: RatingKey[] }[] = [
-  { key: 'shoot', label: 'Shooting', keys: ['mid', 'three', 'ft'] },
-  { key: 'finish', label: 'Finishing', keys: ['ins'] },
-  { key: 'play', label: 'Playmaking', keys: ['pass', 'handle', 'iq'] },
-  { key: 'def', label: 'Defense', keys: ['perD', 'intD', 'stl', 'blk'] },
-  { key: 'reb', label: 'Rebounding', keys: ['oreb', 'dreb'] },
-  { key: 'ath', label: 'Athleticism', keys: ['spd', 'stam'] },
-];
+export { GROUPS } from './groups';
+import { GROUPS } from './groups';
 export const HEIGHTS: Record<Pos, [number, number]> = { PG: [70, 77], SG: [73, 79], SF: [76, 81], PF: [78, 83], C: [80, 87] };
 export const BONUS_POINTS = 10;
 
@@ -35,17 +30,25 @@ export interface Career {
   v: 1; seed: number; season: number;
   player: Player; potential: number; arch: Archetype;
   level: Level; yearAtLevel: number; teamIdx: number;
-  league: League; step: Step; history: SeasonLine[];
+  league: League; step: Step; history: SeasonLine[]; dev: Dev;
   offers?: { idx: number; name: string; color: string; stars: number; role: string }[];
   nextSeed?: number;
   draft?: { pick: number | null; team: string };
   news: string[];
 }
 
+const GPW: Record<Level, number> = { hs: 2, college: 2.2, pro: 3.5 };
+export const gamesPerWeek = (l: Level) => GPW[l];
 const clamp = (v: number) => Math.max(20, Math.min(99, Math.round(v)));
 const grade = ['F', 'D', 'D+', 'C-', 'C', 'C+', 'B-', 'B', 'B+', 'A-', 'A', 'A+'];
 /** Scout's read on potential: a fuzzy letter grade. */
 export const potentialGrade = (p: number) => grade[Math.max(0, Math.min(11, Math.round((p - 55) / 3.6)))];
+/** What scouts say about potential: a grade range that narrows over time. */
+export const scoutGrade = (c: Pick<Career, 'potential' | 'dev' | 'player'>) => {
+  const [lo, hi] = scoutRange(c.potential, c.dev, c.player.age);
+  const a = potentialGrade(lo), b = potentialGrade(hi);
+  return a === b ? a : `${a} to ${b}`;
+};
 
 /** Build the player from creation choices (a 14-year-old freshman). */
 export function buildPlayer(inp: CreateInput, seed: number): { player: Player; potential: number } {
@@ -70,6 +73,7 @@ export function newCareer(inp: CreateInput, hsTeamIdx: number, seed = Math.floor
   return {
     v: 1, seed, season: 1, player, potential, arch: inp.arch, level: 'hs', yearAtLevel: 1, teamIdx: hsTeamIdx,
     league: newLeague('hs', leagueSeed, { player, teamIdx: hsTeamIdx }), step: 'season', history: [],
+    dev: initDev(player, potential, new Rng(seed + 99)),
     news: [`${player.name} begins freshman year.`],
   };
 }
@@ -96,22 +100,6 @@ function seasonResult(lg: League, teamId: string): string {
   return 'Missed postseason';
 }
 
-/**
- * PLACEHOLDER progression: age curve toward potential plus noise.
- * The realistic system (training, minutes, health, development traits) replaces this next.
- */
-export function progress(p: Player, potential: number, minutesPerGame: number, rng: Rng) {
-  const age = p.age;
-  const f = age <= 19 ? 1 : age <= 23 ? 0.65 : age <= 27 ? 0.3 : age <= 30 ? 0.08 : 0;
-  const gap = Math.max(0, potential - ovr(p));
-  const playBoost = 0.8 + Math.min(0.4, minutesPerGame / 75);
-  (Object.keys(p.r) as RatingKey[]).forEach(k => {
-    let d = gap * f * 0.17 * playBoost + rng.normal(0, 1.2);
-    if (age > 30) d -= (age - 30) * (k === 'spd' || k === 'stam' ? 0.9 : k === 'iq' ? -0.3 : 0.4);
-    p.r[k] = clamp(p.r[k] + d);
-  });
-}
-
 /** Close out the season: log it, develop, age, and decide the next step. */
 export function finishSeason(c: Career) {
   const lg = c.league, t = myTeam(c), s = lg.stats['me'], r = lg.rec[t.id];
@@ -122,9 +110,10 @@ export function finishSeason(c: Career) {
     ovr: ovr(c.player), rec: `${r.w}-${r.l}`, result: seasonResult(lg, t.id),
   });
   const before = ovr(c.player);
-  progress(c.player, c.potential, s ? s.min / s.gp : 0, rng);
+  const off = offseason(c.player, c.dev, c.potential, rng);
+  c.potential = off.potential;
   c.player.age++;
-  c.news.unshift(`Offseason: ${c.player.name} ${ovr(c.player) >= before ? 'improves' : 'slips'} to ${ovr(c.player)} OVR (${ovr(c.player) - before >= 0 ? '+' : ''}${ovr(c.player) - before}).`);
+  c.news.unshift(...off.news, `Offseason: ${c.player.name} ${ovr(c.player) >= before ? 'improves' : 'slips'} to ${ovr(c.player)} OVR (${ovr(c.player) - before >= 0 ? '+' : ''}${ovr(c.player) - before}) over the summer.`);
 
   if (c.level === 'hs') {
     if (c.yearAtLevel < 4) return startSeason(c, 'hs', c.teamIdx, c.yearAtLevel + 1);
@@ -142,8 +131,34 @@ export function finishSeason(c: Career) {
 export function startSeason(c: Career, level: Level, teamIdx: number, yearAtLevel: number, seed?: number) {
   c.season++; c.level = level; c.teamIdx = teamIdx; c.yearAtLevel = yearAtLevel;
   c.player.id = 'me';
+  c.player.inj = c.dev.injury ? 1 : 0;
   c.league = newLeague(level, seed ?? ((c.seed + c.season * 7919) >>> 0), { player: c.player, teamIdx });
   c.step = 'season';
+  newSeasonDev(c.dev);
+}
+
+/** After each sim day: develop, roll injuries, sync the league copy of the player. */
+export function afterDay(c: Career, played: Game[]) {
+  const lg = c.league, t = myTeam(c);
+  const teamPlayed = played.some(g => g.home === t.id || g.away === t.id);
+  const games = lg.days.length;
+  const rng = new Rng((c.seed ^ (c.season * 7919 + lg.day * 104729)) >>> 0);
+  const s = lg.stats['me'];
+  const before = ovr(c.player);
+  const news = dailyGrowth(c.player, c.dev, s && { gp: s.gp, min: s.min, pts: s.pts, reb: s.reb, ast: s.ast, stl: s.stl, blk: s.blk, tpm: s.tpm }, games, teamPlayed, rng, GPW[c.level]);
+  if (ovr(c.player) > before) news.push(`Up to ${ovr(c.player)} OVR.`);
+  c.news.unshift(...news.reverse());
+  c.news.length = Math.min(c.news.length, 40);
+  syncPlayer(c);
+}
+
+function syncPlayer(c: Career) {
+  const t = myTeam(c), i = t.players.findIndex(p => p.id === 'me');
+  if (i < 0) return;
+  const lp = t.players[i];
+  lp.r = { ...c.player.r }; lp.height = c.player.height; lp.inj = c.dev.injury ? 1 : 0;
+  const slot = POSITIONS_ORDER.indexOf(lp.pos);
+  if (i >= 5 && ovr(lp) > ovr(t.players[slot])) { [t.players[slot], t.players[i]] = [lp, t.players[slot]]; c.news.unshift('Promoted to the starting lineup.'); }
 }
 
 function makeOffers(c: Career) {
@@ -158,10 +173,11 @@ function makeOffers(c: Career) {
   for (let i = 0; i < 12 && picks.size < 5; i++) picks.add(Math.max(0, Math.min(ranked.length - 1, target + rng.int(-12, 14))));
   c.nextSeed = seed;
   c.offers = [...picks].sort((a, b) => a - b).map(k => {
-    const { idx, t, r } = ranked[k];
+    const { idx, t } = ranked[k];
     const starterOvr = Math.min(...t.players.slice(0, 5).map(ovr));
     const role = o >= starterOvr + 2 ? 'Starter' : o >= starterOvr - 3 ? 'Rotation' : 'Bench';
-    return { idx, name: t.name, color: t.color, stars: Math.max(1, Math.min(5, Math.round((r - 46) / 3))), role };
+    const pctile = k / ranked.length;
+    return { idx, name: t.name, color: t.color, stars: pctile < 0.1 ? 5 : pctile < 0.3 ? 4 : pctile < 0.6 ? 3 : pctile < 0.85 ? 2 : 1, role };
   });
   c.news.unshift(`${c.offers.length} college offers are in.`);
 }
@@ -207,5 +223,13 @@ export { standings, team };
 
 const KEY = 'bcg-career-v1';
 export function saveCareer(c: Career) { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch { /* storage unavailable */ } }
-export function loadCareer(): Career | null { try { const s = localStorage.getItem(KEY); return s ? JSON.parse(s) : null; } catch { return null; } }
+export function loadCareer(): Career | null {
+  try {
+    const s = localStorage.getItem(KEY);
+    if (!s) return null;
+    const c: Career = JSON.parse(s);
+    c.dev ??= initDev(c.player, c.potential, new Rng(c.seed + 99)); // saves from before development existed
+    return c;
+  } catch { return null; }
+}
 export function clearCareer() { try { localStorage.removeItem(KEY); } catch { /* ignore */ } }

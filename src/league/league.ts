@@ -19,6 +19,7 @@ export interface League {
   brackets: Bracket[]; champ?: string;
 }
 
+export const POSITIONS_ORDER = POSITIONS;
 export const LEVEL_NAME: Record<Level, string> = { hs: 'High School', college: 'College', pro: 'Pro' };
 
 const hash = (s: string) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };

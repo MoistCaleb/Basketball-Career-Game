@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  careerTotals, chooseCollege, enterDraft, finishSeason, myTeam, nextProSeason, potentialGrade, retire, returnToSchool, saveCareer, stageLabel, type Career,
+  afterDay, careerTotals, chooseCollege, enterDraft, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, stageLabel, type Career,
 } from '../career/career';
 import { ovr } from '../sim/generate';
 import { LeagueView } from './LeagueView';
@@ -16,7 +16,7 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
       <main className="lab">
         <header className="lghead"><h1>Career complete</h1><button className="ghost" onClick={onMenu}>Menu</button></header>
         <div className="champ">{c.player.name} · {pro.seasons} pro seasons · {pro.pts.toFixed(1)} PPG · {all.titles} title{all.titles === 1 ? '' : 's'}</div>
-        <PlayerCard c={c} />
+        <PlayerCard c={c} onChange={() => {}} />
       </main>
     );
   }
@@ -41,7 +41,7 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
       ))}</div>
   );
   else if (c.step === 'collegeChoice') panel = (
-    <div className="card col endp"><h3>Stay or go?</h3><p className="dim">Draft projection: <b>{projection()}</b> · OVR {ovr(c.player)} · Potential {potentialGrade(c.potential)}</p>
+    <div className="card col endp"><h3>Stay or go?</h3><p className="dim">Draft projection: <b>{projection()}</b> · OVR {ovr(c.player)} · Potential {scoutGrade(c)}</p>
       <div className="actions"><button className="primary" onClick={() => act(enterDraft)}>Declare for the draft</button><button onClick={() => act(returnToSchool)}>Return to school</button></div></div>
   );
   else if (c.step === 'draft') panel = (
@@ -57,7 +57,8 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
     <LeagueView key={`${c.season}`} lg={c.league} onMenu={onMenu}
       career={{
         teamId: t.id, title: c.player.name, subtitle: `${stageLabel(c)} · ${t.name}`,
-        tab: { label: 'My player', render: () => <PlayerCard c={c} /> },
+        tab: { label: 'My player', render: () => <PlayerCard c={c} onChange={() => { saveCareer(c); setV(v => v + 1); }} /> },
+        afterDay: played => afterDay(c, played),
         endPanel: () => panel, persist: () => saveCareer(c),
       }} />
   );

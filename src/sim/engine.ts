@@ -15,7 +15,19 @@ type Start = 'inbound' | 'steal' | 'dreb' | 'oreb';
 const SHOT_LABEL: Record<ShotType, string> = { rim: 'layup', mid: 'jumper', three: '3PT' };
 
 export function simulateGame(home: Team, away: Team, seed: number, cfg: SimConfig): GameResult {
-  return new Game(home, away, seed, cfg).run();
+  return new Game(available(home), available(away), seed, cfg).run();
+}
+
+/** Drop injured players; a healthy bench player at the same position fills an injured starter's slot. */
+function available(t: Team): Team {
+  if (!t.players.some(p => p.inj)) return t;
+  const bench = t.players.slice(5).filter(p => !p.inj);
+  const starters = t.players.slice(0, 5).map(p => {
+    if (!p.inj) return p;
+    const k = Math.max(0, bench.findIndex(b => b.pos === p.pos));
+    return bench.splice(k, 1)[0];
+  });
+  return { ...t, players: [...starters, ...bench] };
 }
 
 class Game {
@@ -112,17 +124,19 @@ class Game {
   subs() {
     for (const side of [0, 1] as Side[]) {
       const team = this.teams[side];
-      const value = (p: Player) => ovr(p) * (0.5 + 0.5 * this.energy.get(p.id)! / 100);
+      // garbage time: late blowout, empty the bench
+      const garbage = this.period >= this.cfg.periods && this.periodEnd - this.t < 300 && Math.abs(this.score[0] - this.score[1]) >= 18;
+      const value = (p: Player) => garbage ? 100 - ovr(p) : ovr(p) * (0.3 + 0.7 * this.energy.get(p.id)! / 100);
       for (let i = 0; i < 5; i++) {
         const cur = this.on[side][i];
         const out = this.fouls.get(cur.id)! >= this.cfg.foulLimit;
         const slotPos = POSITIONS.indexOf(POSITIONS[i]);
         const bench = team.players.filter(p =>
           !this.on[side].includes(p) && this.fouls.get(p.id)! < this.cfg.foulLimit &&
-          (out || (Math.abs(POSITIONS.indexOf(p.pos) - slotPos) <= 1 && this.energy.get(p.id)! >= 75)));
+          (out || (Math.abs(POSITIONS.indexOf(p.pos) - slotPos) <= 2 && this.energy.get(p.id)! >= 65)));
         if (!bench.length) continue;
         const best = bench.reduce((a, b) => (value(b) > value(a) ? b : a));
-        if (out || value(best) > value(cur) + 3) {
+        if (out || value(best) > value(cur) + 2) {
           this.on[side][i] = best;
           this.emit({ type: 'sub', team: side, p: best.id, p2: cur.id, text: `${team.abbr} sub: ${this.tag(best)} in for ${this.tag(cur)}${out ? ' (fouled out)' : ''}` });
         }

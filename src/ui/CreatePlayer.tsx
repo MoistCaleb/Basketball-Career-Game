@@ -84,7 +84,7 @@ export function CreatePlayer({ onDone, onBack }: { onDone: (c: Career) => void; 
         ))}
       </div>
       <section className="card col">
-        <h3>Preview <small>OVR {ovr(player)} · Potential {potentialGrade(potential)} (scout grade)</small></h3>
+        <h3>Preview <small>OVR {ovr(player)} · Potential {potentialGrade(potential - 6)} to {potentialGrade(potential + 6)} (scout grade)</small></h3>
         <Ratings p={player} />
       </section>
       <button className="primary big" onClick={() => setStep(2)}>Next: choose high school</button>

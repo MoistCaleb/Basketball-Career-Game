@@ -15,6 +15,7 @@ export interface CareerHooks {
   teamId: string; title: string; subtitle: string;
   tab: { label: string; render: () => React.ReactNode };
   endPanel: () => React.ReactNode; persist: () => void;
+  afterDay: (played: Game[]) => void;
 }
 
 export function LeagueView({ lg, onMenu, career }: { lg: League; onMenu: () => void; career?: CareerHooks }) {
@@ -33,6 +34,7 @@ export function LeagueView({ lg, onMenu, career }: { lg: League; onMenu: () => v
     let played: Game[] = [];
     for (let n = 0; !stop() && lg.phase !== 'done' && n < 400; n++) {
       played = simDay(lg);
+      career?.afterDay(played);
       if (n % 3 === 0) { setBusy(`${label} · ${phaseLabel(lg)}`); await tick(); }
     }
     setLastDay(played); setBusy(null); refresh();
@@ -71,7 +73,7 @@ export function LeagueView({ lg, onMenu, career }: { lg: League; onMenu: () => v
           <button disabled={!!busy} onClick={() => run('Simming', () => lg.phase !== phaseNow)}>
             {lg.phase === 'regular' ? 'Sim to postseason' : 'Sim to end'}
           </button>
-          {lg.phase === 'regular' && pendingToday.length === 0 && <button onClick={() => { advance(lg); refresh(); }}>Next day</button>}
+          {lg.phase === 'regular' && pendingToday.length === 0 && <button onClick={() => { const played = lg.days[lg.day]; advance(lg); career?.afterDay(played); refresh(); }}>Next day</button>}
         </div>
       )}
       {lg.phase === 'done' && career?.endPanel()}
