@@ -126,18 +126,20 @@ class Game {
     for (const side of [0, 1] as Side[]) {
       const team = this.teams[side];
       // garbage time: late blowout, empty the bench
-      const garbage = this.period >= this.cfg.periods && this.periodEnd - this.t < 300 && Math.abs(this.score[0] - this.score[1]) >= 18;
-      const value = (p: Player) => garbage ? 100 - ovr(p) : (ovr(p) + (p.mb ?? 0)) * (0.3 + 0.7 * this.energy.get(p.id)! / 100);
+      const left = this.periodEnd - this.t, margin = Math.abs(this.score[0] - this.score[1]);
+      const garbage = this.period >= this.cfg.periods && ((left < 360 && margin >= 15) || (left < 540 && margin >= 22));
+      // in garbage time the coach empties the bench: whoever has played least goes in, starters sit
+      const value = (p: Player) => garbage ? (team.players.indexOf(p) < 5 ? -1e4 : 0) - this.minutes.get(p.id)! : (ovr(p) + (p.mb ?? 0)) * (0.3 + 0.7 * this.energy.get(p.id)! / 100);
       for (let i = 0; i < 5; i++) {
         const cur = this.on[side][i];
         const out = this.fouls.get(cur.id)! >= this.cfg.foulLimit;
         const slotPos = POSITIONS.indexOf(POSITIONS[i]);
         const bench = team.players.filter(p =>
           !this.on[side].includes(p) && this.fouls.get(p.id)! < this.cfg.foulLimit &&
-          (out || (Math.abs(POSITIONS.indexOf(p.pos) - slotPos) <= 2 && this.energy.get(p.id)! >= 65)));
+          (out || garbage || (Math.abs(POSITIONS.indexOf(p.pos) - slotPos) <= 2 && this.energy.get(p.id)! >= 65)));
         if (!bench.length) continue;
         const best = bench.reduce((a, b) => (value(b) > value(a) ? b : a));
-        if (out || value(best) > value(cur) + 2) {
+        if (out || value(best) > value(cur) + (garbage ? 60 : 2)) {
           this.on[side][i] = best;
           this.emit({ type: 'sub', team: side, p: best.id, p2: cur.id, text: `${team.abbr} sub: ${this.tag(best)} in for ${this.tag(cur)}${out ? ' (fouled out)' : ''}` });
         }
