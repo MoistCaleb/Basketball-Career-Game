@@ -170,7 +170,8 @@ function Home({ c, S, teamId, panel, go, bump }: { c: Career; S: ReturnType<type
   const st = lg.stats['me'];
   const line = st?.gp ? `${(st.pts / st.gp).toFixed(1)} pts · ${(st.reb / st.gp).toFixed(1)} reb · ${(st.ast / st.gp).toFixed(1)} ast · ${(st.min / st.gp).toFixed(0)} min` : 'No games yet';
   return (
-    <section className="section">
+    <section className="section home">
+      <div className="hcol">
       {panel}
       {lg.phase === 'done' && lg.champ && <Champ lg={lg} />}
       <div className="card col">
@@ -179,6 +180,14 @@ function Home({ c, S, teamId, panel, go, bump }: { c: Career; S: ReturnType<type
           : lg.phase !== 'done' && <small className="dim">No game today.</small>}
         {recent && !mineToday.some(x => x.game === recent) && <><small className="dim">Last game</small><GameRow lg={lg} g={recent} mine action={<button onClick={() => S.openBox(recent)}>Box</button>} /></>}
       </div>
+      <div className="card col wideonly">
+        <small className="dim">{conf.name} standings</small>
+        <table className="hist mini"><tbody>{standings(lg, conf.teams).map((id, i) => { const tt = lg.teams.find(x => x.id === id)!, rr = lg.rec[id]; return (
+          <tr key={id} className={id === teamId ? 'mine' : ''}><td>{i + 1}</td><td className="name"><span className="dot" style={{ background: tt.color }} />{tt.name}</td><td>{rr.w}-{rr.l}</td></tr>
+        ); })}</tbody></table>
+      </div>
+      </div>
+      <div className="hcol">
       {c.job ? <JobPanel c={c} onChange={bump} /> : <button className="card pick" onClick={() => go('player')}>
         <div className="teamline"><span className="ovrchip">{ovr(c.player)}</span><b>{c.player.name}</b><span className="dim">Morale {Math.round(c.morale ?? 60)} · Trust {Math.round(c.trust ?? 50)}</span></div>
         <small>{line}{c.dev.injury ? ` · Injured (${c.dev.injury.name})` : ''}</small>
@@ -191,6 +200,7 @@ function Home({ c, S, teamId, panel, go, bump }: { c: Career; S: ReturnType<type
       ))}
       <h2>News</h2>
       <ul className="news">{c.news.slice(0, 12).map((n, i) => <li key={i}>{n}</li>)}</ul>
+      </div>
     </section>
   );
 }
