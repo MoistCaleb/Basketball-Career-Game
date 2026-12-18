@@ -91,7 +91,7 @@ export function SeasonTab({ s, sub, setSub, onPlayer }: { s: SeasonState; sub: S
   const lg = s.lg;
   return (
     <section className="section">
-      <div className="seg">{(['scores', 'standings', 'playoffs', 'leaders'] as SeasonSub[]).map(k => <button key={k} className={sub === k ? 'on' : ''} onClick={() => setSub(k)}>{k[0].toUpperCase() + k.slice(1)}</button>)}</div>
+      <div className="seg subnav">{(['scores', 'standings', 'playoffs', 'leaders'] as SeasonSub[]).map(k => <button key={k} className={sub === k ? 'on' : ''} onClick={() => setSub(k)}>{k[0].toUpperCase() + k.slice(1)}</button>)}</div>
       {sub === 'scores' && (
         <div className="list">
           {s.today.length > 0 && <h2>Today</h2>}

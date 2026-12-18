@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { phaseLabel, standings, confOf, type Game } from '../league/league';
 import {
-  afterDay, acceptJob, jobNextSeason, startBackgroundSim, goToCombine, doWorkout, careerTotals, chooseCollege, contractLabel, enterDraft, extensionOffer, ntcEligible, requestTrade, signExtension, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, signOffer, signTwoWay, simOtherLeagues, stageLabel, type Career,
+  afterDay, lifeOf, acceptJob, jobNextSeason, startBackgroundSim, goToCombine, doWorkout, careerTotals, chooseCollege, contractLabel, enterDraft, extensionOffer, ntcEligible, requestTrade, signExtension, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, signOffer, signTwoWay, simOtherLeagues, stageLabel, type Career,
 } from '../career/career';
 import { money } from '../world/finance';
 import { WorldView } from './WorldView';
@@ -11,7 +11,8 @@ import { LifeView } from './LifeView';
 import { JobOffseason, JobPanel } from './JobView';
 import { quitJob, ROLE } from '../career/job';
 import { PlayerCard, type PlayerSub } from './PlayerCard';
-import { leagueNav, type LeagueNav } from './WorldView';
+import { leagueNav, type LeagueNav, type LeagueSub } from './WorldView';
+import { AGENTS, fameLabel } from '../career/life';
 import { bigBoard, classRankings, mockDraft } from '../world/prospects';
 
 type Section = 'home' | 'player' | 'season' | 'life' | 'league';
@@ -142,7 +143,7 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
 
   return (
     <main className="shell career">
-      <Side c={c} go={setSec} />
+      <Side c={c} sec={sec} go={setSec} psub={psub} setPsub={setPsub} ssub={ssub} setSsub={setSsub} lnav={lnav} setLnav={setLnav} />
       <header className="top">
         <div><h1>{c.player.name}</h1><small>{retired ? 'Career complete' : `${stageLabel(c)} · ${t.name} · Y${c.world.year} · ${S.busy ?? phaseLabel(lg)}`}</small></div>
         <button className="ghost" onClick={onMenu}>Menu</button>
@@ -215,28 +216,58 @@ function RecentGames({ S, teamId }: { S: ReturnType<typeof useSeason>; teamId: s
   );
 }
 
-/** Wide screens: a persistent side panel with who you are, where your team stands and the news. */
-function Side({ c, go }: { c: Career; go: (s: Section) => void }) {
-  const lg = c.league, retired = c.step === 'retired';
-  const teamId = lg.teams[c.teamIdx]?.id;
-  const conf = teamId && !retired ? confOf(lg, teamId) : null;
+type SideProps = { c: Career; sec: Section; go: (s: Section) => void; psub: PlayerSub; setPsub: (v: PlayerSub) => void; ssub: SeasonSub; setSsub: (v: SeasonSub) => void; lnav: LeagueNav; setLnav: (n: LeagueNav) => void };
+/** A vertical list of a tab's sections, like a sidebar. */
+function SideNav<T extends string>({ items, on, set }: { items: [T, string, string?][]; on: T; set: (k: T) => void }) {
+  return <nav className="sidenav">{items.map(([k, n, d]) => <button key={k} className={on === k ? 'on' : ''} onClick={() => set(k)}><b>{n}</b>{d && <small>{d}</small>}</button>)}</nav>;
+}
+function MiniStandings({ c }: { c: Career }) {
+  const lg = c.league, teamId = lg.teams[c.teamIdx]?.id;
+  if (!teamId || c.step === 'retired') return null;
+  const conf = confOf(lg, teamId);
   return (
-    <aside className="side">
-      <div><h1>{c.player.name}</h1><small className="dim">{retired && !c.job ? 'Career complete' : `${stageLabel(c)} · Y${c.world.year}`}</small></div>
-      {!c.job && !retired && <MeCard c={c} go={go} />}
-      {!retired && <Outlook c={c} />}
-      {conf && (
-        <div className="card col">
-          <small className="dim">{conf.name} standings</small>
-          <table className="hist mini"><tbody>{standings(lg, conf.teams).map((id, i) => { const tt = lg.teams.find(x => x.id === id)!, rr = lg.rec[id]; return (
-            <tr key={id} className={id === teamId ? 'mine' : ''}><td>{i + 1}</td><td className="name"><span className="dot" style={{ background: tt.color }} />{tt.name}</td><td>{rr.w}-{rr.l}</td></tr>
-          ); })}</tbody></table>
-        </div>
-      )}
-      <h2>News</h2>
-      <ul className="news">{c.news.slice(0, 14).map((n, i) => <li key={i}>{n}</li>)}</ul>
-    </aside>
+    <div className="card col">
+      <small className="dim">{conf.name} standings</small>
+      <table className="hist mini"><tbody>{standings(lg, conf.teams).map((id, i) => { const tt = lg.teams.find(x => x.id === id)!, rr = lg.rec[id]; return (
+        <tr key={id} className={id === teamId ? 'mine' : ''}><td>{i + 1}</td><td className="name"><span className="dot" style={{ background: tt.color }} />{tt.name}</td><td>{rr.w}-{rr.l}</td></tr>
+      ); })}</tbody></table>
+    </div>
   );
+}
+const News = ({ items, n = 14 }: { items: string[]; n?: number }) => <><h2>News</h2><ul className="news">{items.slice(0, n).map((x, i) => <li key={i}>{x}</li>)}</ul></>;
+
+/** Wide screens: a side panel that follows the tab — its sections as a list, plus the info that goes with it. */
+function Side({ c, sec, go, psub, setPsub, ssub, setSsub, lnav, setLnav }: SideProps) {
+  const retired = c.step === 'retired', w = c.world, l = lifeOf(c);
+  const head = <div><h1>{c.player.name}</h1><small className="dim">{retired && !c.job ? 'Career complete' : `${stageLabel(c)} · Y${w.year}`}</small></div>;
+  let body: React.ReactNode;
+  if (sec === 'player') body = <>
+    <SideNav<PlayerSub> on={psub} set={setPsub} items={[['overview', 'Overview', 'Season line, morale, contract'], ['training', 'Training', 'Focus, intensity, school'], ['ratings', 'Ratings', 'Every skill'], ['log', 'Games', 'Game log and career highs'], ['career', 'Career', 'Seasons, advanced, comparisons']]} />
+    {!retired && !c.job && <MeCard c={c} go={go} />}
+    <Outlook c={c} />
+  </>;
+  else if (sec === 'season') body = <>
+    <SideNav<SeasonSub> on={ssub} set={setSsub} items={[['scores', 'Scores', 'Today and recent results'], ['standings', 'Standings'], ['playoffs', 'Playoffs', 'Brackets and series'], ['leaders', 'Leaders', 'Stat leaders']]} />
+    <MiniStandings c={c} />
+  </>;
+  else if (sec === 'league') body = <>
+    <SideNav<LeagueSub> on={lnav.sub} set={k => setLnav({ ...lnav, sub: k, teamId: null, pid: null, from: undefined })} items={[['teams', 'Teams', 'Rosters, coaches, picks'], ['fa', 'Free agents'], ['prospects', 'Prospects', 'Recruits, big board, mock draft'], ['history', 'History', 'Awards, records, Hall of Fame'], ['office', 'Office', 'CBA, cap, transactions']]} />
+    <div className="card col"><small className="dim">Salary cap · Y{w.year}</small><b>{money(w.cba.cap)}</b><small className="dim">Tax line {money(w.cba.cap * w.cba.taxRatio)}</small></div>
+    <h2>Transactions</h2><ul className="news">{w.log.slice(0, 10).map(([y, x], i) => <li key={i}><b>Y{y}</b> {x}</li>)}</ul>
+  </>;
+  else if (sec === 'life') body = <>
+    <div className="card col"><small className="dim">Bank</small><b className="big">{money(l.cash)}</b>{l.broke && <small className="neg">Money trouble</small>}</div>
+    <div className="card col"><div className="teamline"><b>Fame · {fameLabel(l.fame)}</b></div><div className="meter"><i style={{ width: `${l.fame}%` }} /></div></div>
+    <div className="card col"><small className="dim">Agent</small><b>{AGENTS[l.agent].name}</b><small className="dim">{l.deals.length} active endorsement{l.deals.length === 1 ? '' : 's'} · {l.owned.length} things owned</small></div>
+    {!!l.media.length && <><h2>Headlines</h2><ul className="news">{l.media.slice(0, 10).map((h, i) => <li key={i} className={h.tone < 0 ? 'neg' : ''}>{h.text}</li>)}</ul></>}
+  </>;
+  else body = <>
+    {!c.job && !retired && <MeCard c={c} go={go} />}
+    {!retired && <Outlook c={c} />}
+    <MiniStandings c={c} />
+    <News items={c.news} />
+  </>;
+  return <aside className="side">{head}{body}</aside>;
 }
 
 /** Where scouts have you: recruiting rank in high school, draft range in college. */

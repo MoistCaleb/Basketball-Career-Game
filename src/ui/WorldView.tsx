@@ -36,7 +36,7 @@ export function WorldView({ w, myTeam, level, live, nav: navIn, setNav: setNavIn
 
   return (
     <section className="world">
-      <div className="seg">
+      <div className="seg subnav">
         {(['teams', 'fa', 'prospects', 'history', 'office'] as LeagueSub[]).map(k => <button key={k} className={sub === k ? 'on' : ''} onClick={() => setSub(k)}>{k === 'teams' ? 'Teams' : k === 'fa' ? 'FAs' : k === 'prospects' ? 'Prospects' : k === 'history' ? 'History' : 'Office'}</button>)}
       </div>
       {sub === 'teams' && !t && <>

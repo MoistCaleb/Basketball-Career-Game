@@ -32,7 +32,7 @@ export function LifeView({ c, onChange }: { c: Career; onChange: () => void }) {
         <small className="dim">After {Math.round(TAX * 100)}% tax and agent fees. Paid at the start of each season.</small>
       </div>
 
-      <div className="card col">
+      <div className="card col wideoff">
         <div className="teamline"><b>Fame · {fameLabel(l.fame)}</b><small className="dim">{c.level === 'pro' ? marketLabel(myWTeam(c)) : c.level === 'college' ? 'College' : 'High school'}</small></div>
         <div className="meter"><i style={{ width: `${l.fame}%` }} /></div>
         <small className="dim">Big games, honors and a big market raise it. Fame brings endorsements and better offers.</small>
@@ -70,10 +70,10 @@ export function LifeView({ c, onChange }: { c: Career; onChange: () => void }) {
         );
       })}</div>
 
-      {!!l.media.length && <>
+      {!!l.media.length && <div className="wideoff section">
         <h2>Headlines</h2>
         <ul className="news">{l.media.slice(0, 12).map((h, i) => <li key={i} className={h.tone < 0 ? 'neg' : ''}>{h.text}</li>)}</ul>
-      </>}
+      </div>}
     </section>
   );
 }
