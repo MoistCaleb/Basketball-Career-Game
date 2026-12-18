@@ -30,7 +30,8 @@ export function Viewer({ game, onExit }: { game: GameResult; onExit: () => void 
       if (playing) vt.current = Math.min(end, vt.current + dt * speed);
       const st = sampleReplay(game, replay, vt.current);
       const life = 0.9 * speed; // callouts last ~0.9s on screen at any speed
-      const active = fx.filter(f => f.vt <= vt.current && vt.current < f.vt + life).map(f => ({ f, age: (vt.current - f.vt) / life }));
+      const lf = (f: { scale?: number }) => life * (f.scale ? 0.6 : 1); // small callouts fade faster
+      const active = fx.filter(f => f.vt <= vt.current && vt.current < f.vt + lf(f)).map(f => ({ f, age: (vt.current - f.vt) / lf(f) }));
       if (cv.current) drawCourt(cv.current, st, game.teams, nums, active);
       if (st.ev !== lastEv) { lastEv = st.ev; setEv(st.ev); }
       const sec = Math.floor(st.gt);

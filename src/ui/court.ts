@@ -76,7 +76,7 @@ export function drawCourt(cv: HTMLCanvasElement, st: CourtState | null, teams: [
     if (!p) continue;
     const [x, y] = toScreen(p);
     const pop = age < 0.15 ? 0.6 + (age / 0.15) * 0.5 : age < 0.25 ? 1.1 - (age - 0.15) : 1;
-    const size = Math.round(Math.max(13, r * 1.35) * pop);
+    const size = Math.round(Math.max(13, r * 1.35) * (f.scale ?? 1) * pop);
     ctx.save();
     ctx.globalAlpha = age > 0.7 ? 1 - (age - 0.7) / 0.3 : 1;
     ctx.translate(x, y - r * 1.8 - age * r);
