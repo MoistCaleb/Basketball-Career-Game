@@ -264,6 +264,7 @@ export function resolveEvent(c: Career, i: number) {
   st.pending = undefined;
   if (!def) return;
   const ch = def.opts[i];
+  if (p.id === 'inj' && c.dev.injury) c.dev.injury.asked = true;
   const apply = (fx: SL.Fx) => {
     if (fx.chem) st.chem = clamp100(st.chem + fx.chem);
     if (fx.trust) c.trust = clamp100((c.trust ?? 50) + fx.trust);
@@ -292,7 +293,7 @@ export function resolveEvent(c: Career, i: number) {
 function storyDay(c: Career, played: Game[], teamPlayed: boolean, news: string[]) {
   const st = storyOf(c), lg = c.league, t = myTeam(c), l = lifeOf(c);
   const inj = c.dev.injury;
-  if (inj && inj.sev !== 'minor') { const key = `${c.season}:${inj.name}:${Math.round(inj.total * 10)}`; if (st.injKey !== key) { st.injKey = key; st.pending = { id: 'inj' }; } }
+  if (inj && inj.sev !== 'minor' && !inj.asked) { inj.asked = true; st.pending = { id: 'inj' }; }
   if (!teamPlayed || !lg.stats['me']?.gp) return;
   if (st.nag && --st.nag.games <= 0) { news.push(`The ${st.nag.name} finally feels right.`); st.nag = undefined; }
   if (!st.pending && --st.gamesToEvent <= 0) {
@@ -617,16 +618,18 @@ function scheduleDay(c: Career, played: Game[], teamPlayed: boolean): DayKind {
     const today = g ? dayOf(g) : lg.day - 1;
     if (g) {
       kind = teamDay(lg, id, today - 1).g ? 'b2b' : 'game';
-      fat += kind === 'b2b' ? 11 : 6;
+      const sat = !!c.dev.injury || !lg.stats['me'] || !(lg.log?.at(-1)?.[0] === today);
+      const load = Math.max(0.3, Math.min(1.4, (lg.log?.at(-1)?.[6] ?? 0) / 28));
+      fat += sat ? -8 : (kind === 'b2b' ? 9 : 5) * load;
       const prev = (() => { for (let d = today - 1; d >= 0; d--) { const t = teamDay(lg, id, d); if (t.g) return t; } return undefined; })();
-      if (kind === 'b2b' && prev && prev.venue !== g.home && lg.level !== 'hs') fat += 4; // overnight flight
+      if (!sat && kind === 'b2b' && prev && prev.venue !== g.home && lg.level !== 'hs') fat += 3; // overnight flight
       if (g.away === id) c.road = (c.road ?? 0) + 1;
       else { if ((c.road ?? 0) >= 4) { c.news.unshift(`Home after a ${c.road}-game road trip.`); c.morale = clamp100((c.morale ?? 60) - 1.5); } c.road = 0; }
     } else {
       const nx = teamDay(lg, id, lg.day);
       let lastVenue = id; for (let d = today - 1; d >= 0; d--) { const t = teamDay(lg, id, d); if (t.g) { lastVenue = t.venue!; break; } }
       kind = nx.g && nx.venue !== lastVenue && lg.level !== 'hs' ? 'travel' : 'train';
-      if (kind === 'travel') { fat -= 3; c.morale = clamp100((c.morale ?? 60) - 0.4); }
+      if (kind === 'travel') { fat -= c.dev.injury ? 8 : 5; c.morale = clamp100((c.morale ?? 60) - 0.4); }
       else fat -= c.dev.focus === 'rest' ? 15 : c.dev.intensity === 'light' ? 12 : c.dev.intensity === 'hard' ? 6 : 9;
     }
   } else { kind = teamPlayed ? 'game' : 'rest'; fat += teamPlayed ? 6 : -10; }

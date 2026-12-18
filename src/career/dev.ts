@@ -21,7 +21,7 @@ export const FOCUS_LABEL: Record<Focus, string> = {
   balanced: 'Balanced', rest: 'Rest & recover', shoot: 'Shooting', finish: 'Finishing', play: 'Playmaking', def: 'Defense', reb: 'Rebounding', ath: 'Athleticism',
 };
 /** Durations are in weeks; games missed depend on how often the level plays. */
-export interface Injury { name: string; weeks: number; total: number; sev: 'minor' | 'moderate' | 'severe' }
+export interface Injury { name: string; weeks: number; total: number; sev: 'minor' | 'moderate' | 'severe'; asked?: boolean }
 export const injuryGames = (i: Injury, gpw: number) => Math.max(1, Math.ceil(i.weeks * gpw));
 export type Intensity = 'light' | 'normal' | 'hard';
 export type School = 'skip' | 'some' | 'full';
