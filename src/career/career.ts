@@ -1,3 +1,4 @@
+import { intlTournament, myIntl, summerLeague, INTL_EVERY, type SummerReport } from '../world/events';
 import { genPlayer, ovr } from '../sim/generate';
 import { Rng } from '../sim/rng';
 import type { Level, Player, Pos, RatingKey } from '../sim/types';
@@ -42,6 +43,7 @@ export interface Career {
   deadline?: number; allStar?: number;
   /** every game the user played, by season */ logs?: { season: number; lv: Level; team: string; rows: LogRow[] }[];
   combine?: Combine; workouts?: ReturnType<typeof workout>[]; wing?: number;
+  /** summer league and international reports */ summer?: SummerReport[];
   /** 0-100 */ morale?: number; trust?: number; tradeReq?: boolean;
   nextSeed?: number;
   draft?: { pick: number | null; team: string };
@@ -164,6 +166,12 @@ export function finishSeason(c: Career) {
   const had = c.player.aw?.length ?? 0;
   recordSeason(c.world, lg);
   const won = (c.player.aw ?? []).slice(had).filter(([, k]) => k !== 'AS' && k !== 'ASMVP');
+  if (c.world.year % INTL_EVERY === 0) {
+    const { res, st } = intlTournament(c.world, (c.seed ^ (c.world.year * 977)) >>> 0, c.level === 'pro' && !c.dev.injury);
+    const mine = myIntl(c.world, res, st);
+    if (mine) { mine.s = c.season + 1; (c.summer ??= []).push(mine); c.news.unshift(mine.note); }
+    else c.news.unshift(c.world.log[0][1]);
+  }
   if (won.length) c.news.unshift(`Honors: ${won.map(([, k]) => HONOR[k]).join(', ')}!`);
   c.history.push({
     season: c.season, age: c.player.age, level: c.level, team: t.name, color: t.color,
@@ -217,6 +225,7 @@ export function startSeason(c: Career, level: Level, teamIdx: number, yearAtLeve
   c.season++; c.level = level; c.teamIdx = teamIdx; c.yearAtLevel = yearAtLevel;
   c.player.id = 'me';
   c.player.inj = c.dev.injury ? 1 : 0;
+  if (level === 'pro' && yearAtLevel <= 2 && c.player.team) summer(c);
   if (level === 'pro') {
     ceilFloor(c.player, c.dev, 82); c.potential = ceilOvr(c.player, c.dev); c.player.pot = c.potential;
     if (c.player.c) c.earnings += c.player.c.amt;
@@ -226,6 +235,20 @@ export function startSeason(c: Career, level: Level, teamIdx: number, yearAtLeve
   c.league.track = 'me';
   c.step = 'season';
   newSeasonDev(c.dev);
+}
+
+/** Rookie and second-year summer league: a few reps, a small bump, and a first impression on the coach. */
+function summer(c: Career) {
+  const r = summerLeague(c.world, c.player.team!, (c.seed + c.season * 6151) >>> 0);
+  r.s = c.season;
+  const n = r.line.pts >= 20 ? 3 : r.line.pts >= 14 ? 2 : r.line.pts >= 8 ? 1 : 0;
+  const rng = new Rng((c.seed + c.season * 3) >>> 0);
+  const keys = Object.keys(c.player.r) as RatingKey[];
+  for (let i = 0; i < n; i++) { const k = keys[rng.int(0, keys.length - 1)]; c.player.r[k] = Math.min(99, c.player.r[k] + 1); }
+  c.trust = Math.max(0, Math.min(100, (c.trust ?? 50) + (n - 1) * 3));
+  if (n >= 3) (c.player.aw ??= []).push([c.world.year, 'SL']);
+  (c.summer ??= []).push(r);
+  c.news.unshift(r.note);
 }
 
 /** After each sim day: develop, roll injuries, sync the league copy of the player. */

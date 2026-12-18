@@ -37,6 +37,7 @@ export interface World {
   trades?: Trade[]; picks?: Pick[];
   /** year of the last trade deadline run */ dl?: number; drafted?: number;
   awards?: SeasonAwards[]; hof?: string[]; records?: Partial<Record<Level, Records>>;
+  intl?: import('./events').Intl[];
   allStar?: { y: number; score: [number, number]; names: [string, string]; mvp: string; pts: number; ids: string[][] }[];
 }
 

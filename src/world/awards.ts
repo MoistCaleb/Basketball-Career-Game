@@ -14,6 +14,8 @@ export const HONOR: Record<string, string> = {
   AL1: 'All-League 1st team', AL2: 'All-League 2nd team', AL3: 'All-League 3rd team', AS: 'All-Star', ASMVP: 'All-Star Game MVP',
   CH: 'Pro champion', FMVP: 'Finals MVP',
   POY: 'College Player of the Year', FOY: 'Freshman of the Year', AA1: 'All-American 1st team', AA2: 'All-American 2nd team', NC: 'National champion',
+  IG: 'International gold', IS: 'International silver', IB: 'International bronze', IMVP: 'International MVP',
+  SL: 'Summer league standout',
   MRB: 'Mr. Basketball', ST1: 'All-State', SC: 'State champion',
 };
 /** list: [code, player id, name, team abbr] — names kept because school players may be forgotten later. */
@@ -126,7 +128,7 @@ function updateRecords(w: World, lg: League) {
 
 /** Hall of Fame case for a retiring pro. */
 export function hofScore(p: WPlayer) {
-  const pts: Record<string, number> = { MVP: 12, FMVP: 4, DPOY: 4, AL1: 5, AL2: 3, AL3: 2, AS: 1.5, CH: 2, ROY: 1, SMOY: 1 };
+  const pts: Record<string, number> = { MVP: 12, FMVP: 4, DPOY: 4, AL1: 5, AL2: 3, AL3: 2, AS: 1.5, CH: 2, ROY: 1, SMOY: 1, IG: 1, IMVP: 1 };
   let s = (p.aw ?? []).reduce((a, [, c]) => a + (pts[c] ?? 0), 0);
   const pro = p.h.filter(r => r[1] === 2);
   s += pro.reduce((a, r) => a + r[5], 0) / 2000;

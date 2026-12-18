@@ -29,4 +29,7 @@ test('a career runs from freshman year through the draft and pros', async () => 
   console.log(log.join('\n'), '\n', c.news.slice(0, 3).join(' | '), 'potential', c.potential, 'final ovr', ovr(c.player));
   expect(c.step).toBe('retired');
   expect(c.world.players.me.h.length).toBe(c.history.length);
+  expect(c.summer?.some(r => r.kind === 'sl')).toBe(true);
+  expect(c.world.intl?.length).toBeGreaterThan(3);
+  console.log(c.summer?.map(r => r.note).join('\n'));
 }, 120000);

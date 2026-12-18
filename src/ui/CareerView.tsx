@@ -174,6 +174,11 @@ function Home({ c, S, teamId, panel, go }: { c: Career; S: ReturnType<typeof use
         <small>{line}{c.dev.injury ? ` · Injured (${c.dev.injury.name})` : ''}</small>
       </button>
       <Outlook c={c} />
+      {c.summer?.filter(r => r.s === c.season).map(r => (
+        <div key={r.kind} className="card col"><small className="dim">{r.kind === 'sl' ? 'Summer league' : 'International tournament'}</small>
+          <div className="teamline"><b>{r.line.pts.toFixed(1)} pts · {r.line.reb.toFixed(1)} reb · {r.line.ast.toFixed(1)} ast</b>{r.kind === 'sl' ? <small className="dim">{r.line.w}-{r.line.l}</small> : r.medal !== undefined && <span>{['🥇 Gold', '🥈 Silver', '🥉 Bronze'][r.medal]}</span>}</div>
+          <small className="dim">{r.sub}</small></div>
+      ))}
       <h2>News</h2>
       <ul className="news">{c.news.slice(0, 12).map((n, i) => <li key={i}>{n}</li>)}</ul>
     </section>

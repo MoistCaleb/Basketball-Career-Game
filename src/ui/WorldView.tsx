@@ -8,6 +8,7 @@ import { careerLeaders, HONOR, honorCount, STAT_LABEL } from '../world/awards';
 import { coachStyle, depth, historyLines, payroll, teamRating, type World, type WPlayer, type WTeam } from '../world/world';
 import { Ratings } from './PlayerCard';
 import { ProspectsView } from './ProspectsView';
+import { NATIONS, nationOf } from '../world/events';
 import type { League } from '../league/league';
 
 const LVL: Record<Level, string> = { hs: 'HS', college: 'College', pro: 'Pro' };
@@ -207,6 +208,16 @@ function History({ w, onPlayer }: { w: World; onPlayer: (id: string) => void }) 
           {lv === 'pro' && (() => { const as = (w.allStar ?? []).find(x => x.y === a.y); return as ? <div className="awrow"><small className="dim">All-Star Game</small><span>{as.names[0].split(' ')[0]} {as.score[0]}, {as.names[1].split(' ')[0]} {as.score[1]} · MVP {as.mvp}</span></div> : null; })()}
         </div>
       )) : <p className="dim">Awards are handed out at the end of each season.</p>}
+      {lv === 'pro' && !!w.intl?.length && <>
+        <h3>International tournament</h3>
+        {w.intl.slice().reverse().map(r => (
+          <div key={r.y} className="card col">
+            <div className="teamline"><b>Y{r.y}</b><small className="dim">Final {NATIONS[r.final[0]].abbr} {r.final[2]}-{r.final[3]} {NATIONS[r.final[1]].abbr}</small></div>
+            <div className="awrow"><small className="dim">Medals</small><span>{r.medals.map((n, i) => <span key={n}>{i ? ' · ' : ''}{['🥇', '🥈', '🥉'][i]} {NATIONS[n].name}</span>)}</span></div>
+            <div className="awrow"><small className="dim">MVP</small>{link(r.mvp[0], r.mvp[1])}<small className="dim">{NATIONS[nationOf(r.mvp[0])].abbr}</small></div>
+          </div>
+        ))}
+      </>}
       {rec && <>
         <h3>Record book</h3>
         <div className="scroll"><table className="hist"><thead><tr><th className="name">Stat</th><th>Game</th><th className="name"></th><th>Season avg</th><th className="name"></th></tr></thead>
