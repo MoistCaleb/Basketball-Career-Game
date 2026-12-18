@@ -141,7 +141,8 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   else body = retired ? <RetiredHome c={c} act={act} /> : <Home c={c} S={S} teamId={me} panel={decision ? panel : null} go={setSec} bump={() => { saveCareer(c); setV(v => v + 1); }} />;
 
   return (
-    <main className="shell">
+    <main className="shell career">
+      <Side c={c} go={setSec} />
       <header className="top">
         <div><h1>{c.player.name}</h1><small>{retired ? 'Career complete' : `${stageLabel(c)} · ${t.name} · Y${c.world.year} · ${S.busy ?? phaseLabel(lg)}`}</small></div>
         <button className="ghost" onClick={onMenu}>Menu</button>
@@ -155,6 +156,7 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
             <span>{LABEL[k]}</span>{k === 'home' && decision && sec !== 'home' && <i className="badge" />}
           </button>
         ))}
+        <button className="railmenu" onClick={onMenu} aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg><span>Menu</span></button>
       </nav>
     </main>
   );
@@ -167,41 +169,73 @@ function Home({ c, S, teamId, panel, go, bump }: { c: Career; S: ReturnType<type
   const mineToday = S.today.filter(x => S.mine(x.game));
   const recent: Game | undefined = S.lastDay.find(g => S.mine(g) && g.score)
     ?? [...lg.days.slice(0, lg.day + 1)].reverse().flat().find(g => (g.home === teamId || g.away === teamId) && g.score);
-  const st = lg.stats['me'];
-  const line = st?.gp ? `${(st.pts / st.gp).toFixed(1)} pts · ${(st.reb / st.gp).toFixed(1)} reb · ${(st.ast / st.gp).toFixed(1)} ast · ${(st.min / st.gp).toFixed(0)} min` : 'No games yet';
   return (
-    <section className="section home">
-      <div className="hcol">
+    <section className="section">
       {panel}
       {lg.phase === 'done' && lg.champ && <Champ lg={lg} />}
       <div className="card col">
         <div className="teamline"><span className="dot" style={{ background: t.color }} /><b>{t.name}</b><span className="dim">{r.w}-{r.l} · {rank}{['th', 'st', 'nd', 'rd'][rank % 10 < 4 && Math.floor(rank / 10) !== 1 ? rank % 10 : 0]} in {conf.name}</span></div>
         {mineToday.length ? mineToday.map(item => <GameItem key={item.game.id} s={S} item={item} />)
           : lg.phase !== 'done' && <small className="dim">No game today.</small>}
-        {recent && !mineToday.some(x => x.game === recent) && <><small className="dim">Last game</small><GameRow lg={lg} g={recent} mine action={<button onClick={() => S.openBox(recent)}>Box</button>} /></>}
+        {recent && !mineToday.some(x => x.game === recent) && <div className="wideoff col"><small className="dim">Last game</small><GameRow lg={lg} g={recent} mine action={<button onClick={() => S.openBox(recent)}>Box</button>} /></div>}
       </div>
-      <div className="card col wideonly">
-        <small className="dim">{conf.name} standings</small>
-        <table className="hist mini"><tbody>{standings(lg, conf.teams).map((id, i) => { const tt = lg.teams.find(x => x.id === id)!, rr = lg.rec[id]; return (
-          <tr key={id} className={id === teamId ? 'mine' : ''}><td>{i + 1}</td><td className="name"><span className="dot" style={{ background: tt.color }} />{tt.name}</td><td>{rr.w}-{rr.l}</td></tr>
-        ); })}</tbody></table>
-      </div>
-      </div>
-      <div className="hcol">
-      {c.job ? <JobPanel c={c} onChange={bump} /> : <button className="card pick" onClick={() => go('player')}>
-        <div className="teamline"><span className="ovrchip">{ovr(c.player)}</span><b>{c.player.name}</b><span className="dim">Morale {Math.round(c.morale ?? 60)} · Trust {Math.round(c.trust ?? 50)}</span></div>
-        <small>{line}{c.dev.injury ? ` · Injured (${c.dev.injury.name})` : ''}</small>
-      </button>}
-      <Outlook c={c} />
+      {c.job ? <JobPanel c={c} onChange={bump} /> : <div className="wideoff"><MeCard c={c} go={go} /></div>}
+      <div className="wideoff"><Outlook c={c} /></div>
       {c.summer?.filter(r => r.s === c.season).map(r => (
         <div key={r.kind} className="card col"><small className="dim">{r.kind === 'sl' ? 'Summer league' : 'International tournament'}</small>
           <div className="teamline"><b>{r.line.pts.toFixed(1)} pts · {r.line.reb.toFixed(1)} reb · {r.line.ast.toFixed(1)} ast</b>{r.kind === 'sl' ? <small className="dim">{r.line.w}-{r.line.l}</small> : r.medal !== undefined && <span>{['🥇 Gold', '🥈 Silver', '🥉 Bronze'][r.medal]}</span>}</div>
           <small className="dim">{r.sub}</small></div>
       ))}
-      <h2>News</h2>
-      <ul className="news">{c.news.slice(0, 12).map((n, i) => <li key={i}>{n}</li>)}</ul>
-      </div>
+      <RecentGames S={S} teamId={teamId} />
+      <div className="wideoff section"><h2>News</h2><ul className="news">{c.news.slice(0, 12).map((n, i) => <li key={i}>{n}</li>)}</ul></div>
     </section>
+  );
+}
+
+function MeCard({ c, go }: { c: Career; go: (s: Section) => void }) {
+  const st = c.league.stats['me'];
+  const line = st?.gp ? `${(st.pts / st.gp).toFixed(1)} pts · ${(st.reb / st.gp).toFixed(1)} reb · ${(st.ast / st.gp).toFixed(1)} ast · ${(st.min / st.gp).toFixed(0)} min` : 'No games yet';
+  return (
+    <button className="card pick" onClick={() => go('player')}>
+      <div className="teamline"><span className="ovrchip">{ovr(c.player)}</span><b>{c.player.name}</b><span className="dim">Morale {Math.round(c.morale ?? 60)} · Trust {Math.round(c.trust ?? 50)}</span></div>
+      <small>{line}{c.dev.injury ? ` · Injured (${c.dev.injury.name})` : ''}</small>
+    </button>
+  );
+}
+
+/** Wide screens: the team's last five results, each one tappable for the box score. */
+function RecentGames({ S, teamId }: { S: ReturnType<typeof useSeason>; teamId: string }) {
+  const lg = S.lg;
+  const games = lg.days.slice(0, lg.day + 1).flat().filter(g => (g.home === teamId || g.away === teamId) && g.score).slice(-5).reverse();
+  if (!games.length) return null;
+  return (
+    <div className="card col wideonly"><small className="dim">Recent games</small>
+      {games.map(g => <GameRow key={g.id} lg={lg} g={g} mine action={<button onClick={() => S.openBox(g)}>Box</button>} />)}
+    </div>
+  );
+}
+
+/** Wide screens: a persistent side panel with who you are, where your team stands and the news. */
+function Side({ c, go }: { c: Career; go: (s: Section) => void }) {
+  const lg = c.league, retired = c.step === 'retired';
+  const teamId = lg.teams[c.teamIdx]?.id;
+  const conf = teamId && !retired ? confOf(lg, teamId) : null;
+  return (
+    <aside className="side">
+      <div><h1>{c.player.name}</h1><small className="dim">{retired && !c.job ? 'Career complete' : `${stageLabel(c)} · Y${c.world.year}`}</small></div>
+      {!c.job && !retired && <MeCard c={c} go={go} />}
+      {!retired && <Outlook c={c} />}
+      {conf && (
+        <div className="card col">
+          <small className="dim">{conf.name} standings</small>
+          <table className="hist mini"><tbody>{standings(lg, conf.teams).map((id, i) => { const tt = lg.teams.find(x => x.id === id)!, rr = lg.rec[id]; return (
+            <tr key={id} className={id === teamId ? 'mine' : ''}><td>{i + 1}</td><td className="name"><span className="dot" style={{ background: tt.color }} />{tt.name}</td><td>{rr.w}-{rr.l}</td></tr>
+          ); })}</tbody></table>
+        </div>
+      )}
+      <h2>News</h2>
+      <ul className="news">{c.news.slice(0, 14).map((n, i) => <li key={i}>{n}</li>)}</ul>
+    </aside>
   );
 }
 
