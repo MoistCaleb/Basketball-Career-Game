@@ -1,4 +1,5 @@
 import type { Team } from '../sim/types';
+import type { Fx } from './fx';
 
 type XY = [number, number];
 export interface CourtState { ids: string[]; pos: Record<string, XY>; ball: [number, number, number]; holder: string | null; }
@@ -6,7 +7,8 @@ export interface CourtState { ids: string[]; pos: Record<string, XY>; ball: [num
 const FLOOR = '#1a1e26', LINE = '#3b4352', PAINT = '#20252f';
 
 /** Draws a top-down court; vertical when the canvas is taller than wide. */
-export function drawCourt(cv: HTMLCanvasElement, st: CourtState | null, teams: [Team, Team], nums: Map<string, number>) {
+/** fx: active callouts with age 0..1 */
+export function drawCourt(cv: HTMLCanvasElement, st: CourtState | null, teams: [Team, Team], nums: Map<string, number>, fx: { f: Fx; age: number }[] = []) {
   const dpr = window.devicePixelRatio || 1;
   const w = cv.clientWidth, h = cv.clientHeight;
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
@@ -67,4 +69,22 @@ export function drawCourt(cv: HTMLCanvasElement, st: CourtState | null, teams: [
   ctx.beginPath(); ctx.arc(bx, by - hgt * 0.4, br, 0, Math.PI * 2);
   ctx.fillStyle = '#ff8a2a'; ctx.fill();
   ctx.lineWidth = 1; ctx.strokeStyle = '#000'; ctx.stroke();
+
+  // Comic callouts: small accent, pop in then fade.
+  for (const { f, age } of fx) {
+    const p = typeof f.at === 'string' ? st.pos[f.at] : f.at;
+    if (!p) continue;
+    const [x, y] = toScreen(p);
+    const pop = age < 0.15 ? 0.6 + (age / 0.15) * 0.5 : age < 0.25 ? 1.1 - (age - 0.15) : 1;
+    const size = Math.round(Math.max(13, r * 1.35) * pop);
+    ctx.save();
+    ctx.globalAlpha = age > 0.7 ? 1 - (age - 0.7) / 0.3 : 1;
+    ctx.translate(x, y - r * 1.8 - age * r);
+    ctx.rotate(f.tilt);
+    ctx.font = `${size}px Bangers, "Arial Black", Impact, sans-serif`;
+    ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(3, size * 0.22);
+    ctx.strokeStyle = '#0b0d11'; ctx.strokeText(f.text, 0, 0);
+    ctx.fillStyle = f.color; ctx.fillText(f.text, 0, 0);
+    ctx.restore();
+  }
 }

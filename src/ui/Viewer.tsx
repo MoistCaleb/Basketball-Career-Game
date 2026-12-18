@@ -4,12 +4,14 @@ import { buildReplay, clockAt, sampleReplay } from '../sim/playback';
 import type { GameResult } from '../sim/types';
 import { BoxScore } from './BoxScore';
 import { drawCourt } from './court';
+import { buildFx } from './fx';
 
 const SPEEDS = [1, 2, 4, 8, 16];
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 export function Viewer({ game, onExit }: { game: GameResult; onExit: () => void }) {
   const replay = useMemo(() => buildReplay(game), [game]);
+  const fx = useMemo(() => buildFx(game, replay), [game, replay]);
   const nums = useMemo(() => new Map([...game.teams[0].players, ...game.teams[1].players].map(p => [p.id, p.num])), [game]);
   const cv = useRef<HTMLCanvasElement>(null);
   const vt = useRef(0);
@@ -27,7 +29,9 @@ export function Viewer({ game, onExit }: { game: GameResult; onExit: () => void 
       const dt = Math.min(0.1, (now - last) / 1000); last = now;
       if (playing) vt.current = Math.min(end, vt.current + dt * speed);
       const st = sampleReplay(game, replay, vt.current);
-      if (cv.current) drawCourt(cv.current, st, game.teams, nums);
+      const life = 0.9 * speed; // callouts last ~0.9s on screen at any speed
+      const active = fx.filter(f => f.vt <= vt.current && vt.current < f.vt + life).map(f => ({ f, age: (vt.current - f.vt) / life }));
+      if (cv.current) drawCourt(cv.current, st, game.teams, nums, active);
       if (st.ev !== lastEv) { lastEv = st.ev; setEv(st.ev); }
       const sec = Math.floor(st.gt);
       if (sec !== lastSec) { lastSec = sec; setGt(st.gt); }
@@ -36,7 +40,7 @@ export function Viewer({ game, onExit }: { game: GameResult; onExit: () => void 
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [replay, playing, speed, end, game, nums]);
+  }, [replay, fx, playing, speed, end, game, nums]);
 
   const e = game.events[ev];
   const box = useMemo(() => (done ? game.box : boxFromEvents(game.events, ev + 1)), [ev, done, game]);
