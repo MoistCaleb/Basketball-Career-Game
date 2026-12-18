@@ -141,7 +141,7 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   else if (sec === 'season' && !retired) body = <SeasonTab s={S} sub={ssub} setSub={setSsub} onPlayer={openPlayer} />;
   else if (sec === 'life') body = <LifeView c={c} onChange={() => { saveCareer(c); setV(v => v + 1); }} />;
   else if (sec === 'league') body = <WorldView w={c.world} myTeam={c.job?.team ?? c.player.team ?? undefined} level={c.level} live={c.league} nav={lnav} setNav={setLnav} />;
-  else body = retired ? <RetiredHome c={c} act={act} /> : <Home c={c} S={S} teamId={me} panel={decision ? panel : null} go={setSec} bump={() => { saveCareer(c); setV(v => v + 1); }} />;
+  else body = retired ? <RetiredHome c={c} act={act} /> : <Home c={c} S={S} teamId={me} panel={lg.phase === 'done' && !retired ? panel : null} go={setSec} bump={() => { saveCareer(c); setV(v => v + 1); }} />;
 
   return (
     <main className="shell career">

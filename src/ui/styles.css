@@ -47,6 +47,7 @@ button.ghost { background: none; border-color: transparent; }
 .court canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .controls { grid-area: ctl; display: flex; gap: 6px; padding: 6px 8px; }
 .controls .seg { flex: 1; }
+.panel > * { flex-shrink: 0; }
 .panel { grid-area: panel; display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; min-height: 0; overflow: auto; border-top: 1px solid var(--line); }
 .pbp { list-style: none; padding: 0; font-size: 13px; }
 .pbp li { padding: 5px 2px; border-bottom: 1px solid var(--line); color: var(--dim); }
@@ -298,6 +299,7 @@ button.on { border-color: var(--accent); color: var(--accent); }
   .career .bnav button { flex: 0 0 auto; width: 52px; height: 52px; padding: 0; border-radius: 50%; display: grid; place-items: center; align-content: center; gap: 0; }
   .career .bnav button span { font-size: 9px; }
   .career .bnav button.on { background: rgba(255, 138, 42, .16); }
+  .viewer { grid-template-rows: auto minmax(0, 1fr) auto minmax(180px, 44%); }
   .career .railmenu { display: grid !important; margin-top: 6px; border-top: 1px solid var(--line) !important; border-radius: 0 0 26px 26px !important; }
 }
 .col { display: grid; gap: 6px; }
