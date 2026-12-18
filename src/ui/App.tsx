@@ -1,22 +1,58 @@
 import { useMemo, useState } from 'react';
+import { clearSave, LEVEL_NAME, load, newLeague, save, type League } from '../league/league';
 import { CONFIGS, simulateGame } from '../sim/engine';
 import { genTeam, ovr } from '../sim/generate';
 import { Rng } from '../sim/rng';
 import type { GameResult, Level, Team } from '../sim/types';
 import { BoxScore } from './BoxScore';
+import { LeagueView } from './LeagueView';
 import { Viewer } from './Viewer';
 
-const LEVELS: [Level, string][] = [['hs', 'High school'], ['college', 'College'], ['pro', 'Pro']];
-const avg = (t: Team) => Math.round(t.players.slice(0, 8).reduce((a, p) => a + ovr(p), 0) / 8);
+const LEVELS: Level[] = ['hs', 'college', 'pro'];
+const FORMAT: Record<Level, string> = {
+  hs: '16 teams · 22 games · 8-team state tournament',
+  college: '80 teams · 30 games · conference tournaments + 64-team bracket',
+  pro: '30 teams · 82 games · best-of-7 playoffs',
+};
 
 export default function App() {
+  const [lg, setLg] = useState<League | null>(() => load());
+  const [screen, setScreen] = useState<'menu' | 'league' | 'lab'>(() => (load() ? 'league' : 'menu'));
+  const [confirm, setConfirm] = useState<Level | null>(null);
+  if (screen === 'league' && lg) return <LeagueView key={lg.seed} lg={lg} onMenu={() => setScreen('menu')} />;
+  if (screen === 'lab') return <SimLab onBack={() => setScreen('menu')} />;
+  const start = (l: Level) => {
+    if (lg && confirm !== l) { setConfirm(l); return; } // second tap confirms replacing the save
+    const n = newLeague(l); save(n); setLg(n); setConfirm(null); setScreen('league');
+  };
+  return (
+    <main className="lab menu">
+      <h1>Basketball Career</h1>
+      {lg && <button className="primary big" onClick={() => setScreen('league')}>Continue {LEVEL_NAME[lg.level]} league</button>}
+      <h2>New league</h2>
+      {LEVELS.map(l => (
+        <button key={l} className="card pick" onClick={() => start(l)}>
+          <b>{LEVEL_NAME[l]}</b><small>{confirm === l ? 'Tap again to replace your current league' : FORMAT[l]}</small>
+        </button>
+      ))}
+      <div className="actions">
+        <button className="ghost" onClick={() => setScreen('lab')}>Sim Lab</button>
+        {lg && <button className="ghost" onClick={() => { clearSave(); setLg(null); }}>Delete save</button>}
+      </div>
+    </main>
+  );
+}
+
+const avg = (t: Team) => Math.round(t.players.slice(0, 8).reduce((a, p) => a + ovr(p), 0) / 8);
+
+function SimLab({ onBack }: { onBack: () => void }) {
   const [level, setLevel] = useState<Level>('pro');
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 1e9));
   const [game, setGame] = useState<GameResult | null>(null);
   const [watch, setWatch] = useState(false);
   const teams = useMemo(() => {
     const r = new Rng(seed);
-    const i = r.int(0, 11), j = (i + r.int(1, 11)) % 12;
+    const i = r.int(0, 29), j = (i + r.int(1, 28)) % 30;
     return [genTeam(r, level, r.int(-4, 4), i), genTeam(r, level, r.int(-4, 4), j)] as [Team, Team];
   }, [seed, level]);
   const play = (w: boolean) => { setGame(simulateGame(teams[0], teams[1], seed, CONFIGS[level])); setWatch(w); };
@@ -24,9 +60,10 @@ export default function App() {
   if (game && watch) return <Viewer game={game} onExit={() => setWatch(false)} />;
   return (
     <main className="lab">
+      <button className="ghost back" onClick={onBack}>‹ Menu</button>
       <h1>Sim Lab</h1>
       <div className="seg">
-        {LEVELS.map(([l, n]) => <button key={l} className={l === level ? 'on' : ''} onClick={() => { setLevel(l); setGame(null); }}>{n}</button>)}
+        {LEVELS.map(l => <button key={l} className={l === level ? 'on' : ''} onClick={() => { setLevel(l); setGame(null); }}>{LEVEL_NAME[l]}</button>)}
       </div>
       <section className="matchup">
         {teams.map((t, k) => (
@@ -43,7 +80,7 @@ export default function App() {
       </div>
       {game && (
         <section className="result">
-          <div className="final">{game.teams[0].abbr} <b>{game.score[0]}</b> – <b>{game.score[1]}</b> {game.teams[1].abbr}{game.events.at(-1)!.period > game.config.periods ? ' (OT)' : ''}</div>
+          <div className="final">{game.teams[0].abbr} <b>{game.score[0]}</b> – <b>{game.score[1]}</b> {game.teams[1].abbr}</div>
           <BoxScore teams={game.teams} box={game.box} showMin />
         </section>
       )}

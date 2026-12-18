@@ -15,9 +15,16 @@ export const LEVEL_BASE: Record<Level, number> = { hs: 42, college: 56, pro: 70 
 
 const FIRST = ['Marcus','Devin','Jalen','Tyler','Andre','Chris','Isaiah','Malik','Jordan','Darius','Evan','Cole','Trey','Nate','Owen','Miles','Xavier','Caleb','Rashad','Luka','Theo','Kofi','Mateo','Dante','Brandon','Seth','Quinn','Elijah','Reggie','Victor'];
 const LAST = ['Hale','Brooks','Carter','Okafor','Reyes','Whitman','Banks','Delgado','Monroe','Ferris','Vance','Holt','Pryor','Lindqvist','Abara','Kessler','Dunn','Mercer','Tate','Royce','Obi','Sandoval','Price','Gaines','Mbeki','Corwin','Ashby','Lowe','Fontaine','Rhodes'];
-const CITIES = ['Harbor City','Red Rock','Port Ellis','Northgate','Silver Falls','Kingsbridge','Eastvale','Ironwood','Bay Ridge','Cedar Point','Westmoor','Granite Bay'];
-const MASCOTS = ['Hawks','Comets','Pilots','Wolves','Foxes','Titans','Herons','Rams','Knights','Storm','Owls','Bison'];
-const COLORS = ['#e4572e','#2e86de','#17a589','#f1c40f','#8e44ad','#5b8def','#c0392b','#16a085','#c39bd3','#3fa7d6','#27ae60','#e84393'];
+const CITIES = ['Harbor City','Red Rock','Port Ellis','Northgate','Silver Falls','Kingsbridge','Eastvale','Ironwood','Bay Ridge','Cedar Point','Westmoor','Granite Bay',
+  'Lakeshore','Summit Hill','Brookhaven','Pine Hollow','Stonebridge','Fairhaven','Copper Ridge','Maple Grove','Riverton','Ashford','Clearwater Bay','Highland Park',
+  'Oakmont','Sandport','Glen Arbor','Falcon Ridge','Willow Creek','Blue Mesa','Dunmore','Elk Valley','Foxboro Hills','Greystone','Hawthorne','Juniper Flats',
+  'Kestrel Bay','Lone Pine','Marston','New Avalon','Orchard Park','Pelham Cove','Quarry Hill','Rosewood','Shadow Lake','Thornton','Union Gap','Vale City',
+  'Whitfield','Yarrow','Zephyr Point','Amberly','Birchwood','Coldwater','Deer Harbor','Emerald Isle','Frost Valley','Gold Coast','Hollis','Iron Springs',
+  'Jasper Bend','Kingsport','Larkspur','Mill Creek','Northwind','Oak Harbor','Prairie View','Redmond Falls','Saltmarsh','Tidewater','Upland','Vista Ridge',
+  'Westbrook','Ashgrove','Bramble Hill','Crestview','Dover Bay','Eastport','Fernwood','Gale Point'];
+const MASCOTS = ['Hawks','Comets','Pilots','Wolves','Foxes','Titans','Herons','Rams','Knights','Storm','Owls','Bison','Falcons','Lynx','Mustangs','Ravens',
+  'Thunder','Vipers','Grizzlies','Sharks','Stallions','Rockets','Panthers','Bears','Eagles','Hornets','Cyclones','Raptors','Jaguars','Mariners'];
+const SUFFIX = { hs: ['High'], college: ['State', 'University', 'Tech', 'College'], pro: [''] } as const;
 
 const clamp = (v: number) => Math.max(20, Math.min(99, Math.round(v)));
 
@@ -42,7 +49,8 @@ export function genPlayer(rng: Rng, level: Level, pos: Pos, quality: number, num
 }
 
 /** strength: offset in rating points vs level baseline (e.g. -8..+8). */
-export function genTeam(rng: Rng, level: Level, strength = 0, idx = rng.int(0, 11)): Team {
+/** idx picks the team's identity; pass `used` to keep abbreviations unique in a league. */
+export function genTeam(rng: Rng, level: Level, strength = 0, idx = rng.int(0, 11), used?: Set<string>): Team {
   const size = level === 'hs' ? 10 : 13;
   const nums = new Set<number>();
   const num = () => { let n; do n = rng.int(0, 55); while (nums.has(n)); nums.add(n); return n; };
@@ -52,9 +60,16 @@ export function genTeam(rng: Rng, level: Level, strength = 0, idx = rng.int(0, 1
     const quality = strength + (i < 5 ? 4 : i < 8 ? -2 : -7);
     players.push(genPlayer(rng, level, pos, quality, num()));
   }
-  const name = `${CITIES[idx % CITIES.length]} ${MASCOTS[idx % MASCOTS.length]}`;
+  const city = CITIES[idx % CITIES.length], mascot = MASCOTS[(idx * 7) % MASCOTS.length];
+  const suf = SUFFIX[level][idx % SUFFIX[level].length];
+  const name = level === 'pro' ? `${city} ${mascot}` : `${city} ${suf}`;
+  const letters = city.toUpperCase().replace(/[^A-Z]/g, '');
+  const w = city.toUpperCase().split(' ');
+  const opts = [w.length > 1 ? w[0][0] + w[1].slice(0, 2) : letters.slice(0, 3), letters.slice(0, 3), letters[0] + letters.slice(2, 4), letters[0] + letters[1] + letters[3]];
+  let abbr = opts.find(a => a.length === 3 && !used?.has(a)) ?? letters.slice(0, 2) + idx;
+  used?.add(abbr);
   return {
-    id: `t${idx}-${uid}`, name, color: COLORS[idx % COLORS.length], players,
-    abbr: CITIES[idx % CITIES.length].replace(/[^A-Z]/g, '').padEnd(3, CITIES[idx % CITIES.length][1].toUpperCase()).slice(0, 3),
+    id: `t${idx}-${uid}`, name, abbr, players,
+    color: `hsl(${Math.round((idx * 137.5) % 360)} 65% 55%)`,
   };
 }
