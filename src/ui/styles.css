@@ -1,0 +1,61 @@
+:root {
+  --bg: #0f1115; --card: #171a21; --line: #262b35; --text: #e8eaee; --dim: #8a91a0; --accent: #ff8a2a;
+  color-scheme: dark; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body, #root { height: 100%; background: var(--bg); color: var(--text); }
+body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); overscroll-behavior: none; }
+button { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 700; }
+button.ghost { background: none; border-color: transparent; }
+.seg { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 2px; }
+.seg button { flex: 1; border: 0; background: none; padding: 8px 6px; border-radius: 8px; color: var(--dim); }
+.seg button.on { background: var(--line); color: var(--text); }
+.dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin: 0 6px; }
+.dot.ring { background: #f2f2f2; border: 3px solid; }
+
+/* Sim Lab */
+.lab { max-width: 760px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
+.lab h1 { font-size: 22px; }
+.matchup { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
+.card { display: flex; align-items: center; gap: 6px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.card small { display: block; color: var(--dim); }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.final { font-size: 22px; text-align: center; padding: 8px; }
+
+/* Box score */
+.box { display: grid; gap: 12px; overflow-x: auto; }
+.box table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.box th, .box td { padding: 5px 6px; text-align: right; border-bottom: 1px solid var(--line); }
+.box th { color: var(--dim); font-weight: 500; }
+.box .name { text-align: left; position: sticky; left: 0; background: var(--bg); }
+.box i { color: var(--dim); font-style: normal; font-size: 10px; }
+.box .tot td { font-weight: 700; }
+
+/* Viewer: outer (cover) display = stacked, vertical court */
+.viewer { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto minmax(120px, 30%); grid-template-areas: "sb" "court" "ctl" "panel"; }
+.scoreboard { grid-area: sb; display: grid; grid-template-columns: 40px 1fr auto 1fr 40px; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.scoreboard .team { display: flex; align-items: center; gap: 6px; font-weight: 600; justify-content: center; }
+.scoreboard .team b { font-size: 24px; }
+.scoreboard .clock { color: var(--dim); font-size: 13px; text-align: center; min-width: 76px; }
+.scoreboard .clock span { color: var(--text); font-weight: 600; font-size: 15px; }
+.court { grid-area: court; position: relative; }
+.court canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.controls { grid-area: ctl; display: flex; gap: 6px; padding: 6px 8px; }
+.controls .seg { flex: 1; }
+.panel { grid-area: panel; display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; min-height: 0; overflow: auto; border-top: 1px solid var(--line); }
+.pbp { list-style: none; padding: 0; font-size: 13px; }
+.pbp li { padding: 5px 2px; border-bottom: 1px solid var(--line); color: var(--dim); }
+.pbp li.made { color: var(--text); }
+.pbp li span { display: inline-block; width: 42px; color: var(--dim); font-variant-numeric: tabular-nums; }
+
+/* Inner (unfolded) display / landscape: court + side panel */
+@media (min-width: 640px) and (min-aspect-ratio: 4/5) {
+  .viewer { grid-template-columns: minmax(0, 1fr) minmax(300px, 38%); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "sb panel" "court panel" "ctl panel"; }
+  .panel { border-top: 0; border-left: 1px solid var(--line); }
+}
+/* Fold-aware: split court and panel across the hinge */
+@media (horizontal-viewport-segments: 2) {
+  .viewer { grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0); }
+}

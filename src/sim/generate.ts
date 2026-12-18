@@ -1,0 +1,60 @@
+import { Rng } from './rng';
+import { POSITIONS, type Level, type Player, type Pos, type Ratings, type Team } from './types';
+
+const KEYS: (keyof Ratings)[] = ['ins','mid','three','ft','pass','handle','oreb','dreb','perD','intD','stl','blk','spd','stam','iq'];
+// Offsets per position, in KEYS order.
+const TEMPLATE: Record<Pos, number[]> = {
+  PG: [-5, 2, 5, 5, 12, 12, -15, -10, 5, -15, 6, -18, 10, 5, 3],
+  SG: [-2, 5, 8, 5, 2, 5, -10, -6, 5, -10, 4, -12, 6, 3, 0],
+  SF: [2, 3, 2, 0, -2, 0, -3, 0, 4, -2, 2, -4, 3, 2, 0],
+  PF: [6, 0, -6, -5, -6, -8, 8, 8, -3, 6, -4, 6, -4, 0, 0],
+  C: [10, -6, -20, -12, -8, -15, 14, 14, -8, 12, -6, 14, -8, -2, 0],
+};
+const HEIGHT: Record<Pos, number> = { PG: 74, SG: 77, SF: 79, PF: 81, C: 83 };
+export const LEVEL_BASE: Record<Level, number> = { hs: 42, college: 56, pro: 70 };
+
+const FIRST = ['Marcus','Devin','Jalen','Tyler','Andre','Chris','Isaiah','Malik','Jordan','Darius','Evan','Cole','Trey','Nate','Owen','Miles','Xavier','Caleb','Rashad','Luka','Theo','Kofi','Mateo','Dante','Brandon','Seth','Quinn','Elijah','Reggie','Victor'];
+const LAST = ['Hale','Brooks','Carter','Okafor','Reyes','Whitman','Banks','Delgado','Monroe','Ferris','Vance','Holt','Pryor','Lindqvist','Abara','Kessler','Dunn','Mercer','Tate','Royce','Obi','Sandoval','Price','Gaines','Mbeki','Corwin','Ashby','Lowe','Fontaine','Rhodes'];
+const CITIES = ['Harbor City','Red Rock','Port Ellis','Northgate','Silver Falls','Kingsbridge','Eastvale','Ironwood','Bay Ridge','Cedar Point','Westmoor','Granite Bay'];
+const MASCOTS = ['Hawks','Comets','Pilots','Wolves','Foxes','Titans','Herons','Rams','Knights','Storm','Owls','Bison'];
+const COLORS = ['#e4572e','#2e86de','#17a589','#f1c40f','#8e44ad','#e67e22','#c0392b','#16a085','#d35400','#3fa7d6','#27ae60','#e84393'];
+
+const clamp = (v: number) => Math.max(20, Math.min(99, Math.round(v)));
+
+export function ovr(p: Player): number {
+  const r = p.r;
+  return Math.round(
+    Math.max(r.ins, r.mid, r.three) * 0.3 + ((r.pass + r.handle) / 2) * 0.1 +
+    ((r.perD + r.intD) / 2) * 0.2 + ((r.oreb + r.dreb) / 2) * 0.1 +
+    r.spd * 0.1 + r.iq * 0.1 + r.ft * 0.1);
+}
+
+let uid = 0;
+export function genPlayer(rng: Rng, level: Level, pos: Pos, quality: number, num: number): Player {
+  const base = LEVEL_BASE[level] + quality;
+  const r = {} as Ratings;
+  KEYS.forEach((k, i) => (r[k] = clamp(rng.normal(base + TEMPLATE[pos][i], 6))));
+  const age = level === 'hs' ? rng.int(14, 18) : level === 'college' ? rng.int(18, 22) : rng.int(20, 35);
+  return {
+    id: `p${++uid}`, name: `${rng.pick(FIRST)} ${rng.pick(LAST)}`, num, pos, age,
+    height: Math.round(rng.normal(HEIGHT[pos], 1.5)), r,
+  };
+}
+
+/** strength: offset in rating points vs level baseline (e.g. -8..+8). */
+export function genTeam(rng: Rng, level: Level, strength = 0, idx = rng.int(0, 11)): Team {
+  const size = level === 'hs' ? 10 : 13;
+  const nums = new Set<number>();
+  const num = () => { let n; do n = rng.int(0, 55); while (nums.has(n)); nums.add(n); return n; };
+  const players: Player[] = [];
+  for (let i = 0; i < size; i++) {
+    const pos = i < 5 ? POSITIONS[i] : POSITIONS[(i - 5) % 5];
+    const quality = strength + (i < 5 ? 4 : i < 8 ? -2 : -7);
+    players.push(genPlayer(rng, level, pos, quality, num()));
+  }
+  const name = `${CITIES[idx % CITIES.length]} ${MASCOTS[idx % MASCOTS.length]}`;
+  return {
+    id: `t${idx}-${uid}`, name, color: COLORS[idx % COLORS.length], players,
+    abbr: CITIES[idx % CITIES.length].replace(/[^A-Z]/g, '').padEnd(3, CITIES[idx % CITIES.length][1].toUpperCase()).slice(0, 3),
+  };
+}
