@@ -17,7 +17,7 @@ const FIRST = ['Marcus','Devin','Jalen','Tyler','Andre','Chris','Isaiah','Malik'
 const LAST = ['Hale','Brooks','Carter','Okafor','Reyes','Whitman','Banks','Delgado','Monroe','Ferris','Vance','Holt','Pryor','Lindqvist','Abara','Kessler','Dunn','Mercer','Tate','Royce','Obi','Sandoval','Price','Gaines','Mbeki','Corwin','Ashby','Lowe','Fontaine','Rhodes'];
 const CITIES = ['Harbor City','Red Rock','Port Ellis','Northgate','Silver Falls','Kingsbridge','Eastvale','Ironwood','Bay Ridge','Cedar Point','Westmoor','Granite Bay'];
 const MASCOTS = ['Hawks','Comets','Pilots','Wolves','Foxes','Titans','Herons','Rams','Knights','Storm','Owls','Bison'];
-const COLORS = ['#e4572e','#2e86de','#17a589','#f1c40f','#8e44ad','#e67e22','#c0392b','#16a085','#d35400','#3fa7d6','#27ae60','#e84393'];
+const COLORS = ['#e4572e','#2e86de','#17a589','#f1c40f','#8e44ad','#5b8def','#c0392b','#16a085','#c39bd3','#3fa7d6','#27ae60','#e84393'];
 
 const clamp = (v: number) => Math.max(20, Math.min(99, Math.round(v)));
 

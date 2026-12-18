@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { boxFromEvents } from '../sim/box';
-import { buildFrames, clockAt, sample } from '../sim/playback';
+import { buildReplay, clockAt, sampleReplay } from '../sim/playback';
 import type { GameResult } from '../sim/types';
 import { BoxScore } from './BoxScore';
 import { drawCourt } from './court';
@@ -9,7 +9,7 @@ const SPEEDS = [1, 2, 4, 8, 16];
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 export function Viewer({ game, onExit }: { game: GameResult; onExit: () => void }) {
-  const frames = useMemo(() => buildFrames(game), [game]);
+  const replay = useMemo(() => buildReplay(game), [game]);
   const nums = useMemo(() => new Map([...game.teams[0].players, ...game.teams[1].players].map(p => [p.id, p.num])), [game]);
   const cv = useRef<HTMLCanvasElement>(null);
   const vt = useRef(0);
@@ -18,7 +18,7 @@ export function Viewer({ game, onExit }: { game: GameResult; onExit: () => void 
   const [ev, setEv] = useState(0);
   const [gt, setGt] = useState(0);
   const [tab, setTab] = useState<'pbp' | 'box'>('pbp');
-  const end = frames[frames.length - 1].vt;
+  const end = replay.dur;
   const done = vt.current >= end;
 
   useEffect(() => {
@@ -26,7 +26,7 @@ export function Viewer({ game, onExit }: { game: GameResult; onExit: () => void 
     const loop = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000); last = now;
       if (playing) vt.current = Math.min(end, vt.current + dt * speed);
-      const st = sample(frames, vt.current);
+      const st = sampleReplay(game, replay, vt.current);
       if (cv.current) drawCourt(cv.current, st, game.teams, nums);
       if (st.ev !== lastEv) { lastEv = st.ev; setEv(st.ev); }
       const sec = Math.floor(st.gt);
@@ -36,7 +36,7 @@ export function Viewer({ game, onExit }: { game: GameResult; onExit: () => void 
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [frames, playing, speed, end, game, nums]);
+  }, [replay, playing, speed, end, game, nums]);
 
   const e = game.events[ev];
   const box = useMemo(() => (done ? game.box : boxFromEvents(game.events, ev + 1)), [ev, done, game]);

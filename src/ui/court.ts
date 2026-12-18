@@ -1,7 +1,7 @@
 import type { Team } from '../sim/types';
 
 type XY = [number, number];
-export interface CourtState { ids: string[]; pos: Record<string, XY>; ball: XY; }
+export interface CourtState { ids: string[]; pos: Record<string, XY>; ball: [number, number, number]; holder: string | null; }
 
 const FLOOR = '#1a1e26', LINE = '#3b4352', PAINT = '#20252f';
 
@@ -57,11 +57,14 @@ export function drawCourt(cv: HTMLCanvasElement, st: CourtState | null, teams: [
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fillStyle = home ? c : '#f2f2f2'; ctx.fill();
     ctx.lineWidth = 2; ctx.strokeStyle = home ? 'rgba(0,0,0,.35)' : c; ctx.stroke();
+    if (id === st.holder) { ctx.beginPath(); ctx.arc(x, y, r + 3, 0, Math.PI * 2); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke(); }
     ctx.fillStyle = home ? '#fff' : '#111';
     ctx.fillText(String(nums.get(id) ?? ''), x, y + 0.5);
   });
-  const [bx, by] = toScreen(st.ball);
-  ctx.beginPath(); ctx.arc(bx, by, Math.max(3, r * 0.42), 0, Math.PI * 2);
+  const [bx, by] = toScreen([st.ball[0], st.ball[1]]);
+  const hgt = st.ball[2], br = Math.max(3, r * 0.42) * (1 + hgt * 0.09);
+  if (hgt > 0.3) { ctx.beginPath(); ctx.arc(bx + hgt * 0.6, by + hgt * 0.9, br * 0.8, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fill(); }
+  ctx.beginPath(); ctx.arc(bx, by - hgt * 0.4, br, 0, Math.PI * 2);
   ctx.fillStyle = '#ff8a2a'; ctx.fill();
   ctx.lineWidth = 1; ctx.strokeStyle = '#000'; ctx.stroke();
 }
