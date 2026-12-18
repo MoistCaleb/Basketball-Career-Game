@@ -4,6 +4,7 @@ import { genPlayer, genTeam, ovr } from '../sim/generate';
 import { Rng } from '../sim/rng';
 import { POSITIONS, type Level, type Player, type Pos, type RatingKey, type Team } from '../sim/types';
 import * as F from './finance';
+import { tradeWindow, type Trade } from './trades';
 
 /**
  * The persistent basketball world: every player in high school, college and the
@@ -27,6 +28,7 @@ export interface World {
   players: Record<string, WPlayer>; teams: Record<Level, WTeam[]>;
   cba: F.Cba; fa: string[]; log: [number, string][];
   last: Partial<Record<Level, string[]>>; champs: [number, Level, string][];
+  trades?: Trade[];
 }
 
 export const ROSTER: Record<Level, number> = { hs: 12, college: 13, pro: 14 };
@@ -238,6 +240,9 @@ export function offseason(w: World, rng: Rng, o: OffseasonOpts = {}): OffseasonR
 
   // free agency
   freeAgency(w, rng, me, log);
+  // summer trades
+  const trades = tradeWindow(w, rng, { me, max: 7 });
+  if (trades.length) news.push(`${trades.length} trade${trades.length > 1 ? 's' : ''} this summer.`);
 
   // college recruiting: best grads to best programs, the rest of the spots go to unknowns
   const programs = [...w.teams.college].sort((a, b) => teamRating(w, b) + rng.normal(0, 2) - teamRating(w, a));

@@ -4,6 +4,7 @@ import type { Level, Player, Pos, RatingKey } from '../sim/types';
 import { newLeague, simDay, standings, team, POSITIONS_ORDER, type Game, type League } from '../league/league';
 import { genWorld, leagueFor, offseason as worldOffseason, playersOf, payroll, recordSeason, teamRating, LV, type World, type WPlayer, type WTeam } from '../world/world';
 import * as F from '../world/finance';
+import { tradeWindow } from '../world/trades';
 import { ceilFloor, ceilOvr, dailyGrowth, initDev, newSeasonDev, offseason, scoutRange, type Dev } from './dev';
 
 export type Archetype = 'shot' | 'sniper' | 'slasher' | 'playmaker' | 'lockdown' | 'twoway' | 'stretch' | 'post' | 'protector';
@@ -36,6 +37,7 @@ export interface Career {
   league: League; step: Step; history: SeasonLine[]; dev: Dev;
   offers?: { idx: number; name: string; color: string; stars: number; role: string }[];
   faOffers?: FaOffer[];
+  deadline?: number;
   nextSeed?: number;
   draft?: { pick: number | null; team: string };
   news: string[];
@@ -122,6 +124,7 @@ export async function simOtherLeagues(c: Career, onProgress?: (f: number) => voi
     let d = 0;
     while (lg.phase !== 'done' && d < 600) {
       simDay(lg); d++;
+      if (lg.level === 'pro' && lg.phase === 'regular' && lg.day === Math.round(lg.days.length * 0.6)) tradeWindow(c.world, new Rng((c.seed + c.season * 61) >>> 0), { lg, deadline: true, max: 5 });
       if (d % 4 === 0) { onProgress?.((i + Math.min(1, d / total)) / others.length); await new Promise(r => setTimeout(r, 0)); }
     }
     recordSeason(c.world, lg);
@@ -165,9 +168,11 @@ export function finishSeason(c: Career) {
 
 /** Advance the whole world one year (draft, free agency, retirements, CBA). */
 function worldYear(c: Career, meDeclares = false) {
+  const before = c.player.team;
   const res = worldOffseason(c.world, new Rng((c.seed ^ (c.world.year * 2654435761)) >>> 0), { me: 'me', meDeclares });
   const draftNews = res.draft.slice(0, 3).map(d => `Pick ${d.pick}: ${c.world.players[d.id]?.name} to the ${c.world.teams.pro.find(t => t.id === d.team)?.name}.`);
   c.news.unshift(...res.news.slice(-1), ...draftNews);
+  if (before && c.player.lv === 'pro' && c.player.team && before !== c.player.team) c.news.unshift(`You've been traded to the ${c.world.teams.pro.find(t => t.id === c.player.team)!.name}.`);
   return res;
 }
 
@@ -206,6 +211,16 @@ export function afterDay(c: Career, played: Game[]) {
   c.news.unshift(...news.reverse());
   c.news.length = Math.min(c.news.length, 40);
   syncPlayer(c);
+  if (c.level === 'pro' && lg.phase === 'regular' && lg.day === Math.round(lg.days.length * 0.6) && c.deadline !== c.season) {
+    c.deadline = c.season;
+    const before = c.player.team;
+    const ts = tradeWindow(c.world, new Rng((c.seed + c.season * 61) >>> 0), { lg, deadline: true, max: 5, noTradeMe: c.yearAtLevel === 1 });
+    c.news.unshift(`Trade deadline: ${ts.length} deal${ts.length === 1 ? '' : 's'} around the league.`);
+    if (c.player.team !== before) {
+      c.teamIdx = c.world.teams.pro.findIndex(t => t.id === c.player.team);
+      c.news.unshift(`You've been traded to the ${myTeam(c).name}!`);
+    }
+  }
 }
 
 function syncPlayer(c: Career) {

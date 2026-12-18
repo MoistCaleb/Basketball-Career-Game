@@ -1,0 +1,30 @@
+import { simDay } from '../league/league';
+import { Rng } from '../sim/rng';
+import { genWorld, leagueFor, offseason, recordSeason } from './world';
+import { tradeWindow } from './trades';
+
+test('teams trade in the summer and at the deadline', () => {
+  const w = genWorld(31);
+  const rng = new Rng(8);
+  let summer = 0, deadline = 0;
+  for (let y = 0; y < 3; y++) {
+    const lg = leagueFor(w, 'pro', 100 + y);
+    let g = 0;
+    while (lg.phase !== 'done' && g++ < 500) {
+      simDay(lg);
+      if (lg.phase === 'regular' && lg.day === Math.round(lg.days.length * 0.6)) {
+        deadline += tradeWindow(w, rng, { lg, deadline: true, max: 5 }).length;
+        for (const t of lg.teams) expect(t.players.every(p => w.players[p.id].team === t.id)).toBe(true);
+      }
+    }
+    recordSeason(w, lg);
+    const before = w.trades?.length ?? 0;
+    offseason(w, rng);
+    summer += (w.trades?.length ?? 0) - before;
+    expect(w.teams.pro.every(t => t.roster.length >= 13 && t.roster.length <= 15)).toBe(true);
+  }
+  console.log('summer', summer, 'deadline', deadline);
+  console.log(w.log.filter(([, s]) => s.startsWith('Trade')).slice(0, 8).map(x => x[1]).join('\n'));
+  expect(summer).toBeGreaterThan(3);
+  expect(deadline).toBeGreaterThan(1);
+}, 90000);
