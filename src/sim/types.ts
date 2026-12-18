@@ -22,7 +22,11 @@ export interface Team {
   id: string; name: string; abbr: string; color: string; players: Player[];
   /** coaching style, -1..1: faster pace, more threes */
   style?: { pace: number; three: number };
+  /** game plan changes during a game, by game second (the user's live decisions) */
+  tactics?: Tactic[];
 }
+export type Defense = 'man' | 'zone' | 'press';
+export interface Tactic { from: number; def: Defense; pace: number; three: number; star?: string; last?: string }
 
 export interface SimConfig {
   level: Level; periods: number; periodSec: number; otSec: number;

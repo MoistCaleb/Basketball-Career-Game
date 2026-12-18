@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { CONFIGS, simulateGame } from '../sim/engine';
-import type { GameResult } from '../sim/types';
+import type { GameResult, Tactic } from '../sim/types';
 import {
   advance, LEVEL_NAME, phaseLabel, record, save, simDay, simGame, standings, team, todayGames,
   type Bracket, type Game, type League,
@@ -41,15 +41,25 @@ export function useSeason(lg: League, opts: { mine?: string; persist: () => void
     return run(kind === 'day' ? () => d++ >= 1 : kind === 'week' ? () => d++ >= 7 : kind === 'mine' ? () => d++ > 0 && myGameToday() : () => lg.phase !== phase);
   };
   const nextDay = () => { const played = lg.days[lg.day]; advance(lg); opts.afterDay?.(played); refresh(); };
-  const watchGame = (item: (typeof today)[number]) => {
-    const res = simGame(lg, item.game);
+  // your own games are coached live and only recorded when you leave the game
+  const [live, setLive] = useState<{ item: (typeof today)[number]; side: 0 | 1 } | null>(null);
+  const finish = (item: (typeof today)[number], res: GameResult) => {
     record(lg, item, res);
     setLastDay(d => [item.game, ...d.filter(g => g !== item.game)]);
     refresh();
+  };
+  const watchGame = (item: (typeof today)[number]) => {
+    const res = simGame(lg, item.game);
+    if (mine(item.game)) { setLive({ item, side: item.game.home === opts.mine ? 0 : 1 }); setWatch(res); return; }
+    finish(item, res);
     setWatch(res);
   };
-  const openBox = (g: Game) => setBox(simulateGame(team(lg, g.home), team(lg, g.away), g.seed, CONFIGS[lg.level]));
-  const overlay = watch ? <Viewer game={watch} onExit={() => setWatch(null)} />
+  const openBox = (g: Game) => setBox(simGame(lg, g));
+  const coach = live && { side: live.side, plan: live.item.game.tac?.[live.side] ?? [], change: (plan: Tactic[]) => {
+    const g = live.item.game; g.tac = live.side === 0 ? [plan, g.tac?.[1]] : [g.tac?.[0], plan];
+    return simGame(lg, g);
+  } };
+  const overlay = watch ? <Viewer game={watch} coach={coach ?? undefined} onExit={res => { if (live) { finish(live.item, res); setLive(null); } setWatch(null); }} />
     : box ? (
       <main className="lab">
         <button className="ghost back" onClick={() => setBox(null)}>‹ Back</button>

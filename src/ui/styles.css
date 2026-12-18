@@ -303,3 +303,10 @@ button.on { border-color: var(--accent); color: var(--accent); }
 .col { display: grid; gap: 6px; }
 .wideoff { display: grid; gap: 12px; min-width: 0; }
 .card > .linkbtn.fill { text-decoration: none; color: var(--text); padding: 0; } .card > .linkbtn.fill small { color: var(--dim); }
+.coach { display: grid; gap: 6px; }
+.coach .seg button { padding: 7px 4px; }
+.pick2 { display: grid; gap: 4px; }
+.shots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.shotcol { display: grid; gap: 4px; align-content: start; } .shotcol b { font-size: 13px; } .shotcol small { display: block; font-weight: 400; font-size: 11px; }
+.half { width: 100%; background: #1d1f25; border-radius: 6px; }
+.half .hc { fill: none; stroke: #3a3d46; stroke-width: 0.3; }

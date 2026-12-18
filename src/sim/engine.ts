@@ -1,7 +1,7 @@
 import { Rng } from './rng';
 import { boxFromEvents, emptyLine } from './box';
 import { LEVEL_OFFSET, ovr } from './generate';
-import { POSITIONS, type GameEvent, type GameResult, type Level, type Player, type RatingKey, type ShotType, type SimConfig, type Team } from './types';
+import { POSITIONS, type Tactic, type GameEvent, type GameResult, type Level, type Player, type RatingKey, type ShotType, type SimConfig, type Team } from './types';
 
 export const CONFIGS: Record<Level, SimConfig> = {
   hs: { level: 'hs', periods: 4, periodSec: 480, otSec: 240, shotClock: 35, foulLimit: 5, bonus: 7 },
@@ -66,7 +66,18 @@ class Game {
   }
   offense: Side | null = null;
 
-  pc(side: Side) { return this.pace * (1 - 0.1 * (this.teams[side].style?.pace ?? 0)); }
+  /** The plan in force for a side right now (live coaching decisions), if any. */
+  tac(side: Side): Tactic | undefined {
+    const ts = this.teams[side].tactics;
+    if (!ts) return undefined;
+    let cur: Tactic | undefined;
+    for (const x of ts) if (x.from <= this.t) cur = x;
+    return cur;
+  }
+  pc(side: Side) {
+    const d = this.tac((1 - side) as Side)?.def === 'press' ? -0.6 : 0;
+    return this.pace * (1 - 0.1 * ((this.teams[side].style?.pace ?? 0) + (this.tac(side)?.pace ?? 0) * 2 - d));
+  }
   private ovCache = new Map<Player, number>();
   ovc(p: Player) { let v = this.ovCache.get(p); if (v === undefined) { v = ovr(p); this.ovCache.set(p, v); } return v; }
   f(p: Player) { return 0.88 + 0.12 * (this.energy.get(p.id)! / 100); }
@@ -185,7 +196,10 @@ class Game {
     return [bx - dir * Math.max(0.5, d * Math.cos(a)), Math.max(2, Math.min(48, y))];
   }
 
-  usage(p: Player) { return Math.pow(Math.max(p.r.ins, p.r.mid, p.r.three) / 50, 3) * this.f(p); }
+  usage(p: Player) {
+    const side: Side = this.on[0].includes(p) ? 0 : 1;
+    return Math.pow(Math.max(p.r.ins, p.r.mid, p.r.three) / 50, 3) * this.f(p) * (this.tac(side)?.star === p.id ? 2.2 : 1);
+  }
 
   possession(off: Side, start: Start): { next: Side; start: Start } {
     const def = (1 - off) as Side;
@@ -215,6 +229,10 @@ class Game {
       const [x, y] = fast ? this.shotLoc(off, 'rim') : this.spot(off, slot);
       this.emit({ type: 'advance', team: off, p: holder.id, x, y, text: `${this.tag(holder)} brings it up` });
       if (fast) return this.shoot(off, holder, 'rim', null, true);
+      if (start === 'inbound' && this.tac(def)?.def === 'press') {
+        for (const d of D) this.energy.set(d.id, Math.max(0, this.energy.get(d.id)! - 0.6)); // pressing wears you out
+        if (rng.chance(0.045 + (this.r(D[slot], 'stl') - this.r(holder, 'handle')) * 0.0005)) return this.turnover(off, holder, D[slot], 'press');
+      }
     }
 
     const nPass = start === 'oreb' ? rng.int(0, 2) : rng.weighted([0, 1, 2, 3, 4], n => [0.15, 0.3, 0.3, 0.17, 0.08][n]);
@@ -247,8 +265,14 @@ class Game {
     if (sc() < 0.6 && left() > full) { this.t = t0 + full; return this.turnover(off, holder, null, 'shot clock violation'); }
     this.t += Math.min(rng.range(2, 4.5) * this.pc(off), Math.max(0.2, sc() - 0.4));
     if (this.t > this.periodEnd - 0.2) this.t = this.periodEnd - 0.2;
+    const to = this.tac(off);
+    if (to?.last && this.period >= this.cfg.periods && left() < 24 && Math.abs(this.score[0] - this.score[1]) <= 3) {
+      const go = O.find(p => p.id === to.last);
+      if (go && go !== holder) { passer = holder; holder = go; slot = O.indexOf(go); }
+    }
     const r = holder.r;
-    const th = 1 + 0.25 * (this.teams[off].style?.three ?? 0);
+    const zone = this.tac(def)?.def === 'zone';
+    const th = (1 + 0.25 * (this.teams[off].style?.three ?? 0) + 0.35 * (to?.three ?? 0)) * (zone ? 1.2 : 1);
     const type = rng.weighted<ShotType>(['rim', 'mid', 'three'], k =>
       k === 'rim' ? 0.36 * ((r.ins + r.spd * 0.3) / 65) ** 3 : k === 'mid' ? 0.18 * (r.mid / 50) ** 3 / th : 0.4 * (r.three / 50) ** 3 * th);
     return this.shoot(off, holder, type, passer, false);
@@ -268,6 +292,9 @@ class Game {
     } else if (type === 'rim') p = 0.6 + (this.r(sh, 'ins') - 70) * 0.006 - (this.r(dfd, 'intD') - 70) * 0.004 + (fast ? 0.12 : 0);
     else if (type === 'mid') p = 0.41 + (this.r(sh, 'mid') - 70) * 0.005 - (this.r(dfd, 'perD') - 70) * 0.003;
     else p = 0.355 + (this.r(sh, 'three') - 70) * 0.005 - (this.r(dfd, 'perD') - 70) * 0.003;
+    const dz = this.tac(def)?.def;
+    if (!heave && dz === 'zone') p += type === 'rim' ? -0.045 : type === 'three' ? 0.012 : 0.01;
+    if (!heave && dz === 'press' && fast) p += 0.03;
     p = Math.max(0.03, Math.min(0.85, p));
     const pts = type === 'three' ? 3 : 2;
     const fouled = !heave && rng.chance(type === 'rim' ? 0.15 : type === 'mid' ? 0.05 : 0.02);

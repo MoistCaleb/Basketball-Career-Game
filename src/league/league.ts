@@ -1,9 +1,9 @@
 import { CONFIGS, simulateGame } from '../sim/engine';
 import { genTeam, ovr } from '../sim/generate';
 import { Rng } from '../sim/rng';
-import { POSITIONS, type GameResult, type Level, type Player, type Team } from '../sim/types';
+import { POSITIONS, type GameResult, type Tactic, type Level, type Player, type Team } from '../sim/types';
 
-export interface Game { id: string; home: string; away: string; seed: number; score?: [number, number]; ot?: boolean }
+export interface Game { id: string; home: string; away: string; seed: number; score?: [number, number]; ot?: boolean; /** live game plans [home, away] */ tac?: [Tactic[]?, Tactic[]?] }
 export interface Series { id: string; a: string | null; b: string | null; sa?: number; sb?: number; wa: number; wb: number; need: number; games: Game[] }
 export interface Bracket { id: string; name: string; roundNames: string[]; rounds: Series[][]; champ?: string }
 export interface Conf { name: string; teams: string[] }
@@ -141,7 +141,8 @@ export function todayGames(lg: League): { game: Game; series?: Series; bracket?:
 }
 
 export function simGame(lg: League, g: Game): GameResult {
-  return simulateGame(team(lg, g.home), team(lg, g.away), g.seed, CONFIGS[lg.level]);
+  const h = team(lg, g.home), a = team(lg, g.away);
+  return simulateGame(g.tac?.[0] ? { ...h, tactics: g.tac[0] } : h, g.tac?.[1] ? { ...a, tactics: g.tac[1] } : a, g.seed, CONFIGS[lg.level]);
 }
 
 /** Record a finished game (regular season or playoff). */
