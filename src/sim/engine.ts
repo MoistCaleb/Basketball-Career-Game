@@ -1,6 +1,6 @@
 import { Rng } from './rng';
 import { boxFromEvents, emptyLine } from './box';
-import { ovr } from './generate';
+import { LEVEL_OFFSET, ovr } from './generate';
 import { POSITIONS, type GameEvent, type GameResult, type Level, type Player, type RatingKey, type ShotType, type SimConfig, type Team } from './types';
 
 export const CONFIGS: Record<Level, SimConfig> = {
@@ -64,7 +64,8 @@ class Game {
   offense: Side | null = null;
 
   f(p: Player) { return 0.88 + 0.12 * (this.energy.get(p.id)! / 100); }
-  r(p: Player, k: RatingKey) { return p.r[k] * this.f(p); }
+  get off() { return LEVEL_OFFSET[this.cfg.level]; }
+  r(p: Player, k: RatingKey) { return (p.r[k] - this.off) * this.f(p); }
   tag(p: Player) { return `#${p.num} ${p.name.split(' ')[1]}`; }
 
   run(): GameResult {
@@ -298,7 +299,7 @@ class Game {
 
   freeThrows(off: Side, sh: Player, n: number): { next: Side; start: Start } {
     let made = false;
-    const p = Math.max(0.3, Math.min(0.95, 0.3 + sh.r.ft * 0.006));
+    const p = Math.max(0.3, Math.min(0.95, 0.3 + (sh.r.ft - this.off) * 0.006));
     for (let i = 1; i <= n; i++) {
       made = this.rng.chance(p);
       if (made) this.score[off]++;

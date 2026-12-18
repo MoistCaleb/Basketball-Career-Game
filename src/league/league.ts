@@ -60,6 +60,11 @@ export function newLeague(level: Level, seed = Math.floor(Math.random() * 2 ** 3
   const spread = level === 'pro' ? [-6, 6] : [-10, 8];
   const teams = Array.from({ length: n }, (_, i) => genTeam(rng, level, rng.int(spread[0], spread[1]), i, used));
   if (me) insertPlayer(teams[me.teamIdx], structuredClone(me.player));
+  return makeLeague(level, seed, teams, rng);
+}
+
+/** Schedule a season for existing teams (team order defines conferences). */
+export function makeLeague(level: Level, seed: number, teams: Team[], rng = new Rng(seed ^ 0x2545f491), year = 1): League {
   const ids = teams.map(t => t.id);
   let confs: Conf[];
   let rounds: [string, string][][] = [];
@@ -90,7 +95,7 @@ export function newLeague(level: Level, seed = Math.floor(Math.random() * 2 ** 3
     for (let d = 0; d < per[0].length; d++) rounds.push(per.flatMap(p => p[d]));
   }
   const lg: League = {
-    v: 1, level, seed, year: 1, teams, confs, days: [], day: 0, phase: 'regular',
+    v: 1, level, seed, year, teams, confs, days: [], day: 0, phase: 'regular',
     rec: Object.fromEntries(ids.map(id => [id, { w: 0, l: 0, cw: 0, cl: 0, pf: 0, pa: 0, strk: 0 }])), stats: {}, brackets: [],
   };
   lg.days = rounds.map((r, d) => r.map(([home, away], k) => { const id = `d${d}g${k}`; return { id, home, away, seed: gameSeed(lg, id) }; }));

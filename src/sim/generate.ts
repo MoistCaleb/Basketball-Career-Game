@@ -11,7 +11,7 @@ const TEMPLATE: Record<Pos, number[]> = {
   C: [10, -6, -20, -12, -8, -15, 14, 14, -8, 12, -6, 14, -8, -2, 0],
 };
 const HEIGHT: Record<Pos, number> = { PG: 74, SG: 77, SF: 79, PF: 81, C: 83 };
-export const LEVEL_BASE: Record<Level, number> = { hs: 42, college: 56, pro: 70 };
+export const LEVEL_BASE: Record<Level, number> = { hs: 42, college: 56, pro: 80 };
 
 const FIRST = ['Marcus','Devin','Jalen','Tyler','Andre','Chris','Isaiah','Malik','Jordan','Darius','Evan','Cole','Trey','Nate','Owen','Miles','Xavier','Caleb','Rashad','Luka','Theo','Kofi','Mateo','Dante','Brandon','Seth','Quinn','Elijah','Reggie','Victor'];
 const LAST = ['Hale','Brooks','Carter','Okafor','Reyes','Whitman','Banks','Delgado','Monroe','Ferris','Vance','Holt','Pryor','Lindqvist','Abara','Kessler','Dunn','Mercer','Tate','Royce','Obi','Sandoval','Price','Gaines','Mbeki','Corwin','Ashby','Lowe','Fontaine','Rhodes'];
@@ -27,6 +27,8 @@ const MASCOTS = ['Hawks','Comets','Pilots','Wolves','Foxes','Titans','Herons','R
 const SUFFIX = { hs: ['High'], college: ['State', 'University', 'Tech', 'College'], pro: [''] } as const;
 
 const clamp = (v: number) => Math.max(20, Math.min(99, Math.round(v)));
+/** Pro ratings live on a 75-100 scale; the engine re-centres them. */
+export const LEVEL_OFFSET: Record<Level, number> = { hs: 0, college: 0, pro: 10 };
 
 export function ovr(p: Player): number {
   const r = p.r;

@@ -141,6 +141,15 @@ function applyInjuryDamage(p: Player, d: Dev, rng: Rng) {
   flush(p, d);
 }
 
+/** Yearly rating loss from age: athletic first, shooting and IQ last (IQ grows into the 30s). */
+export function agingDecline(k: RatingKey, age: number) {
+  if (k === 'spd' || k === 'stam') return age >= 28 ? (age - 27) * 0.65 : 0;
+  if (['ins', 'blk', 'oreb', 'dreb', 'intD', 'perD', 'stl'].includes(k)) return age >= 30 ? (age - 29) * 0.8 : 0;
+  if (k === 'handle' || k === 'pass') return age >= 31 ? (age - 30) * 0.5 : 0;
+  if (k === 'iq') return age >= 34 ? (age - 33) * 0.25 : age <= 32 ? -0.6 : 0;
+  return age >= 33 ? (age - 32) * 0.5 : 0;
+}
+
 /** Summer: remaining growth, aging decline, growth spurt, potential drift. Call before age++. */
 export function offseason(p: Player, d: Dev, potential: number, rng: Rng): { news: string[]; potential: number } {
   const news: string[] = [];
@@ -160,13 +169,8 @@ export function offseason(p: Player, d: Dev, potential: number, rng: Rng): { new
   if (raise >= 1.5) news.push('Scouts rave about the work ethic: ceiling rising fast.');
   else if (raise < 0) news.push('Scouts question the work ethic: ceiling slipping.');
   // aging: athletic first, shooting and IQ last
-  const decl = (k: RatingKey) => {
-    if (k === 'spd' || k === 'stam') return age >= 28 ? (age - 27) * 0.65 : 0;
-    if (['ins', 'blk', 'oreb', 'dreb', 'intD', 'perD', 'stl'].includes(k)) return age >= 30 ? (age - 29) * 0.8 : 0;
-    if (k === 'handle' || k === 'pass') return age >= 31 ? (age - 30) * 0.5 : 0;
-    if (k === 'iq') return age >= 34 ? (age - 33) * 0.25 : age <= 32 ? -0.6 : 0; // IQ keeps growing into the 30s
-    return age >= 33 ? (age - 32) * 0.5 : 0;
-  };
+  const decl = (k: RatingKey) => agingDecline(k, age);
+
   for (const k of KEYS) d.xp[k] -= decl(k) * rng.range(0.7, 1.3);
   // growth spurt
   if (age <= 17 && rng.chance(age <= 15 ? 0.3 : 0.15)) {

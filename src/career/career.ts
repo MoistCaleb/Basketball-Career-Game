@@ -1,7 +1,9 @@
 import { genPlayer, ovr } from '../sim/generate';
 import { Rng } from '../sim/rng';
 import type { Level, Player, Pos, RatingKey } from '../sim/types';
-import { newLeague, rating, standings, team, POSITIONS_ORDER, type Game, type League } from '../league/league';
+import { newLeague, simDay, standings, team, POSITIONS_ORDER, type Game, type League } from '../league/league';
+import { genWorld, leagueFor, offseason as worldOffseason, playersOf, payroll, recordSeason, teamRating, LV, type World, type WPlayer, type WTeam } from '../world/world';
+import * as F from '../world/finance';
 import { ceilFloor, ceilOvr, dailyGrowth, initDev, newSeasonDev, offseason, scoutRange, type Dev } from './dev';
 
 export type Archetype = 'shot' | 'sniper' | 'slasher' | 'playmaker' | 'lockdown' | 'twoway' | 'stretch' | 'post' | 'protector';
@@ -25,13 +27,15 @@ export interface CreateInput { first: string; last: string; num: number; pos: Po
 
 export interface SeasonLine { season: number; age: number; level: Level; team: string; color: string; gp: number; min: number; pts: number; reb: number; ast: number; ovr: number; rec: string; result: string }
 
-export type Step = 'season' | 'recruit' | 'collegeChoice' | 'draft' | 'proChoice' | 'ineligible' | 'retired';
+export type Step = 'season' | 'recruit' | 'collegeChoice' | 'draft' | 'proChoice' | 'freeAgent' | 'ineligible' | 'retired';
+export interface FaOffer { team: string; name: string; color: string; amt: number; yrs: number; kind: F.Contract['kind']; role: string }
 export interface Career {
-  v: 1; seed: number; season: number;
-  player: Player; potential: number; arch: Archetype;
+  v: 2; seed: number; season: number; world: World; earnings: number;
+  player: WPlayer; potential: number; arch: Archetype;
   level: Level; yearAtLevel: number; teamIdx: number;
   league: League; step: Step; history: SeasonLine[]; dev: Dev;
   offers?: { idx: number; name: string; color: string; stars: number; role: string }[];
+  faOffers?: FaOffer[];
   nextSeed?: number;
   draft?: { pick: number | null; team: string };
   news: string[];
@@ -67,23 +71,30 @@ export function buildPlayer(inp: CreateInput, seed: number): { player: Player; p
   return { player: p, potential };
 }
 
-export function newCareer(inp: CreateInput, hsTeamIdx: number, seed = Math.floor(Math.random() * 2 ** 31)): Career {
+export function newCareer(inp: CreateInput, hsTeamIdx: number, seed = Math.floor(Math.random() * 2 ** 31), world = genWorld((seed * 7 + 1) >>> 0)): Career {
   const { player, potential: talent } = buildPlayer(inp, seed);
   const dev = initDev(player, talent, new Rng(seed + 99));
   const potential = ceilOvr(player, dev);
-  const leagueSeed = (seed * 7 + 1) >>> 0;
+  const t = world.teams.hs[hsTeamIdx];
+  // the user takes the spot of the weakest freshman
+  const ps = playersOf(world, t);
+  const out = (ps.filter(p => p.age === 14).length ? ps.filter(p => p.age === 14) : ps).sort((a, b) => ovr(a) - ovr(b))[0];
+  t.roster = t.roster.filter(id => id !== out.id); delete world.players[out.id];
+  const me: WPlayer = Object.assign(player, { pot: potential, curve: dev.curve, peak: dev.peak, lv: 'hs' as Level, team: t.id, h: [], yos: 0, cy: 0 });
+  world.players.me = me; t.roster.push('me');
   return {
-    v: 1, seed, season: 1, player, potential, arch: inp.arch, level: 'hs', yearAtLevel: 1, teamIdx: hsTeamIdx,
-    league: newLeague('hs', leagueSeed, { player, teamIdx: hsTeamIdx }), step: 'season', history: [],
+    v: 2, seed, season: 1, world, earnings: 0, player: me, potential, arch: inp.arch, level: 'hs', yearAtLevel: 1, teamIdx: hsTeamIdx,
+    league: leagueFor(world, 'hs', (seed * 13 + 5) >>> 0), step: 'season', history: [],
     dev,
-    news: [`${player.name} begins freshman year.`],
+    news: [`${player.name} begins freshman year at ${t.name}.`],
   };
 }
 
-/** Preview of a league (for picking a high school or college). */
+/** Preview of a league (for the quick-play mode). */
 export const previewLeague = (level: Level, seed: number) => newLeague(level, seed);
 
 export const myTeam = (c: Career) => c.league.teams[c.teamIdx];
+export const myWTeam = (c: Career): WTeam | undefined => c.player.team ? c.world.teams[c.player.lv ?? c.level].find(t => t.id === c.player.team) : undefined;
 const YEAR = ['Freshman', 'Sophomore', 'Junior', 'Senior'];
 export function stageLabel(c: Career) {
   if (c.step === 'retired') return 'Retired';
@@ -102,10 +113,27 @@ function seasonResult(lg: League, teamId: string): string {
   return 'Missed postseason';
 }
 
-/** Close out the season: log it, develop, age, and decide the next step. */
+/** The rest of the basketball world plays its season too (async, with progress 0-1). */
+export async function simOtherLeagues(c: Career, onProgress?: (f: number) => void) {
+  const others = LV.filter(l => l !== c.level);
+  for (let i = 0; i < others.length; i++) {
+    const lg = leagueFor(c.world, others[i], (c.seed + c.season * 977 + i) >>> 0);
+    const total = lg.days.length + 12;
+    let d = 0;
+    while (lg.phase !== 'done' && d < 600) {
+      simDay(lg); d++;
+      if (d % 4 === 0) { onProgress?.((i + Math.min(1, d / total)) / others.length); await new Promise(r => setTimeout(r, 0)); }
+    }
+    recordSeason(c.world, lg);
+  }
+  onProgress?.(1);
+}
+
+/** Close out the season: log it, develop, age, and decide the next step. Call simOtherLeagues first. */
 export function finishSeason(c: Career) {
   const lg = c.league, t = myTeam(c), s = lg.stats['me'], r = lg.rec[t.id];
   const rng = new Rng(c.seed + c.season * 101);
+  recordSeason(c.world, lg);
   c.history.push({
     season: c.season, age: c.player.age, level: c.level, team: t.name, color: t.color,
     gp: s?.gp ?? 0, min: s ? s.min / s.gp : 0, pts: s ? s.pts / s.gp : 0, reb: s ? s.reb / s.gp : 0, ast: s ? s.ast / s.gp : 0,
@@ -114,11 +142,12 @@ export function finishSeason(c: Career) {
   const before = ovr(c.player);
   const off = offseason(c.player, c.dev, c.potential, rng);
   c.potential = off.potential;
+  c.player.pot = c.potential;
   c.player.age++;
   c.news.unshift(...off.news, `Offseason: ${c.player.name} ${ovr(c.player) >= before ? 'improves' : 'slips'} to ${ovr(c.player)} OVR (${ovr(c.player) - before >= 0 ? '+' : ''}${ovr(c.player) - before}) over the summer.`);
 
   if (c.level === 'hs') {
-    if (c.yearAtLevel < 4) return startSeason(c, 'hs', c.teamIdx, c.yearAtLevel + 1);
+    if (c.yearAtLevel < 4) { worldYear(c); return startSeason(c, 'hs', c.teamIdx, c.yearAtLevel + 1); }
     makeOffers(c);
     c.step = 'recruit';
   } else if (c.level === 'college') {
@@ -129,18 +158,37 @@ export function finishSeason(c: Career) {
     } else c.step = c.yearAtLevel >= 4 ? 'draft' : 'collegeChoice';
   } else {
     const o = ovr(c.player);
-    if (c.player.age >= 40 || o < 56) { c.step = 'retired'; c.news.unshift(o < 56 ? 'No team offers a contract. Career over.' : 'Father Time wins. Career over.'); }
+    if (c.player.age >= 40 || o < 64) { retire(c, o < 64 ? 'No team offers a contract. Career over.' : 'Father Time wins. Career over.'); }
     else c.step = 'proChoice';
   }
+}
+
+/** Advance the whole world one year (draft, free agency, retirements, CBA). */
+function worldYear(c: Career, meDeclares = false) {
+  const res = worldOffseason(c.world, new Rng((c.seed ^ (c.world.year * 2654435761)) >>> 0), { me: 'me', meDeclares });
+  const draftNews = res.draft.slice(0, 3).map(d => `Pick ${d.pick}: ${c.world.players[d.id]?.name} to the ${c.world.teams.pro.find(t => t.id === d.team)?.name}.`);
+  c.news.unshift(...res.news.slice(-1), ...draftNews);
+  return res;
+}
+
+const idxOf = (c: Career, lv: Level, id: string) => c.world.teams[lv].findIndex(t => t.id === id);
+function moveMe(c: Career, to: WTeam | null) {
+  const w = c.world, me = c.player;
+  for (const t of Object.values(w.teams).flat()) t.roster = t.roster.filter(id => id !== 'me');
+  me.team = to?.id ?? null;
+  if (to) { me.lv = to.lv; to.roster.push('me'); }
 }
 
 export function startSeason(c: Career, level: Level, teamIdx: number, yearAtLevel: number, seed?: number) {
   c.season++; c.level = level; c.teamIdx = teamIdx; c.yearAtLevel = yearAtLevel;
   c.player.id = 'me';
   c.player.inj = c.dev.injury ? 1 : 0;
-  if (level === 'pro') { ceilFloor(c.player, c.dev, 82); c.potential = ceilOvr(c.player, c.dev); }
+  if (level === 'pro') {
+    ceilFloor(c.player, c.dev, 82); c.potential = ceilOvr(c.player, c.dev); c.player.pot = c.potential;
+    if (c.player.c) c.earnings += c.player.c.amt;
+  }
   if (level === 'college' && yearAtLevel === 1) c.dev.gpa = 3.0;
-  c.league = newLeague(level, seed ?? ((c.seed + c.season * 7919) >>> 0), { player: c.player, teamIdx });
+  c.league = leagueFor(c.world, level, seed ?? ((c.seed + c.season * 7919) >>> 0));
   c.step = 'season';
   newSeasonDev(c.dev);
 }
@@ -164,25 +212,24 @@ function syncPlayer(c: Career) {
   const t = myTeam(c), i = t.players.findIndex(p => p.id === 'me');
   if (i < 0) return;
   const lp = t.players[i];
-  lp.r = { ...c.player.r }; lp.height = c.player.height; lp.inj = c.dev.injury ? 1 : 0;
+  if (lp !== c.player) { lp.r = { ...c.player.r }; lp.height = c.player.height; }
+  lp.inj = c.dev.injury ? 1 : 0;
   const slot = POSITIONS_ORDER.indexOf(lp.pos);
   if (i >= 5 && ovr(lp) > ovr(t.players[slot])) { [t.players[slot], t.players[i]] = [lp, t.players[slot]]; c.news.unshift('Promoted to the starting lineup.'); }
 }
 
 function makeOffers(c: Career) {
-  const seed = (c.seed + 424242) >>> 0;
-  const lg = previewLeague('college', seed);
   const o = ovr(c.player);
+  const rng = new Rng((c.seed + 424242) >>> 0);
   // a prospect gets looks from programs around his level; stronger players draw stronger programs
-  const ranked = lg.teams.map((t, idx) => ({ idx, t, r: rating(t) })).sort((a, b) => b.r - a.r);
+  const ranked = c.world.teams.college.map((t, idx) => ({ idx, t, r: teamRating(c.world, t) })).sort((a, b) => b.r - a.r);
   const target = Math.max(0, Math.min(ranked.length - 1, Math.round((62 - o) * 4 + 30)));
-  const rng = new Rng(seed);
   const picks = new Set<number>();
   for (let i = 0; i < 12 && picks.size < 5; i++) picks.add(Math.max(0, Math.min(ranked.length - 1, target + rng.int(-12, 14))));
-  c.nextSeed = seed;
   c.offers = [...picks].sort((a, b) => a - b).map(k => {
     const { idx, t } = ranked[k];
-    const starterOvr = Math.min(...t.players.slice(0, 5).map(ovr));
+    const returning = playersOf(c.world, t).filter(p => (p.cy ?? 0) < 3).map(ovr).sort((a, b) => b - a);
+    const starterOvr = returning[4] ?? 0;
     const role = o >= starterOvr + 2 ? 'Starter' : o >= starterOvr - 3 ? 'Rotation' : 'Bench';
     const pctile = k / ranked.length;
     return { idx, name: t.name, color: t.color, stars: pctile < 0.1 ? 5 : pctile < 0.3 ? 4 : pctile < 0.6 ? 3 : pctile < 0.85 ? 2 : 1, role };
@@ -191,44 +238,115 @@ function makeOffers(c: Career) {
 }
 
 export function chooseCollege(c: Career, idx: number) {
-  const name = c.offers!.find(o => o.idx === idx)!.name;
-  c.news.unshift(`${c.player.name} commits to ${name}.`);
-  startSeason(c, 'college', idx, 1, c.nextSeed);
+  const t = c.world.teams.college[idx];
+  c.news.unshift(`${c.player.name} commits to ${t.name}.`);
+  moveMe(c, t);
+  c.player.cy = 0;
+  worldYear(c);
+  startSeason(c, 'college', idx, 1);
   c.offers = undefined;
 }
 
-export function returnToSchool(c: Career) { startSeason(c, 'college', c.teamIdx, c.yearAtLevel + 1); }
+export function returnToSchool(c: Career) { worldYear(c); startSeason(c, 'college', c.teamIdx, c.yearAtLevel + 1); }
 
-/** Enter the draft: rank against a prospect pool, pick order = worst teams first. */
+/** Enter the real draft against every other prospect in the world. */
 export function enterDraft(c: Career) {
-  const seed = (c.seed + c.season * 31337) >>> 0;
-  const rng = new Rng(seed);
-  const lg = previewLeague('pro', seed);
-  const order = lg.teams.map((t, idx) => ({ idx, r: rating(t) })).sort((a, b) => a.r - b.r).map(x => x.idx);
-  const age = c.player.age;
-  const score = ovr(c.player) + (c.potential - ovr(c.player)) * 0.45 - (age - 19) * 1.2;
-  const pool = Array.from({ length: 80 }, () => rng.normal(62, 4.5));
-  const pick = pool.filter(x => x > score).length + 1;
-  const drafted = pick <= 60;
-  const teamIdx = drafted ? order[(pick - 1) % 30] : order[rng.int(0, 29)];
-  const name = lg.teams[teamIdx].name;
-  c.draft = { pick: drafted ? pick : null, team: name };
-  c.news.unshift(drafted ? `Drafted ${pick}${['th', 'st', 'nd', 'rd'][pick % 10 < 4 && Math.floor(pick / 10) !== 1 ? pick % 10 : 0]} overall by the ${name}.` : `Undrafted. Signs a two-way deal with the ${name}.`);
-  startSeason(c, 'pro', teamIdx, 1, seed);
+  const res = worldYear(c, true);
+  const mine = res.draft.find(d => d.id === 'me');
+  const me = c.player;
+  if (mine) {
+    const t = c.world.teams.pro.find(x => x.id === mine.team)!;
+    c.draft = { pick: mine.pick, team: t.name };
+    c.news.unshift(`Drafted ${mine.pick}${ordinal(mine.pick)} overall by the ${t.name}. Rookie deal: ${me.c!.yrs} yrs, ${F.money(me.c!.amt)}/yr.`);
+    startSeason(c, 'pro', idxOf(c, 'pro', t.id), 1);
+  } else {
+    const t = signTwoWayDeal(c);
+    c.draft = { pick: null, team: t.name };
+    c.news.unshift(`Undrafted. Signs a two-way deal with the ${t.name}.`);
+    startSeason(c, 'pro', idxOf(c, 'pro', t.id), 1);
+  }
+}
+const ordinal = (n: number) => ['th', 'st', 'nd', 'rd'][n % 10 < 4 && Math.floor(n / 10) % 10 !== 1 ? n % 10 : 0];
+
+function signTwoWayDeal(c: Career): WTeam {
+  const w = c.world;
+  const rng = new Rng((c.seed + c.season * 31337) >>> 0);
+  const t = w.teams.pro[rng.int(0, w.teams.pro.length - 1)];
+  moveMe(c, t);
+  Object.assign(c.player, { lv: 'pro', yos: 0, c: { amt: F.twoWay(w.cba), yrs: 2, kind: 'two-way' } });
+  return t;
 }
 
 /** Lost the scholarship: straight to the pros on a two-way deal. */
 export function signTwoWay(c: Career) {
-  const seed = (c.seed + c.season * 31337) >>> 0;
-  const lg = previewLeague('pro', seed);
-  const idx = new Rng(seed).int(0, lg.teams.length - 1);
-  c.draft = { pick: null, team: lg.teams[idx].name };
-  c.news.unshift(`Signs a two-way contract with the ${lg.teams[idx].name}.`);
-  startSeason(c, 'pro', idx, 1, seed);
+  moveMe(c, null);
+  worldYear(c);
+  const t = signTwoWayDeal(c);
+  c.draft = { pick: null, team: t.name };
+  c.news.unshift(`Signs a two-way contract with the ${t.name}: ${F.money(c.player.c!.amt)}/yr.`);
+  startSeason(c, 'pro', idxOf(c, 'pro', t.id), 1);
 }
 
-export function nextProSeason(c: Career) { startSeason(c, 'pro', c.teamIdx, c.yearAtLevel + 1); }
-export function retire(c: Career) { c.step = 'retired'; c.news.unshift(`${c.player.name} retires after ${c.history.filter(h => h.level === 'pro').length} pro seasons.`); }
+export function nextProSeason(c: Career) {
+  worldYear(c);
+  const me = c.player;
+  if (!me.c || me.c.yrs <= 0) { makeFaOffers(c); c.step = 'freeAgent'; return; }
+  startSeason(c, 'pro', idxOf(c, 'pro', me.team!), c.yearAtLevel + 1);
+}
+
+/** The user's free agency: their old team holds Bird rights; others need cap space or an exception. */
+function makeFaOffers(c: Career) {
+  const w = c.world, me = c.player, cba = w.cba;
+  const o = ovr(me);
+  const rng = new Rng((c.seed + c.season * 4441) >>> 0);
+  const ask = F.marketValue(cba, o, me.age, me.yos);
+  const offers: FaOffer[] = [];
+  for (const t of w.teams.pro) {
+    const own = t.id === me.team;
+    const others = playersOf(w, t).filter(p => p.id !== 'me');
+    const pay = others.reduce((a, p) => a + (p.c?.amt ?? 0), 0);
+    const space = cba.cap - pay;
+    let amt = 0, kind: F.Contract['kind'] = 'std';
+    if (own && o >= 74) amt = ask * rng.range(0.92, 1.05);
+    else if (space >= ask * 0.8) amt = Math.min(ask, space) * rng.range(0.9, 1.02);
+    else if (pay < F.taxLine(cba) && ask > F.mle(cba) * 0.6) { amt = Math.min(ask, F.mle(cba)); kind = 'mle'; }
+    else if (o >= Math.min(...others.map(ovr)) + 1) { amt = F.minSalary(cba, me.yos); kind = 'min'; }
+    if (!amt) continue;
+    amt = Math.min(amt, F.maxSalary(cba, me.yos));
+    if (kind === 'std') kind = F.kindFor(cba, amt, me.yos);
+    const better = others.filter(p => ovr(p) > o).length;
+    offers.push({ team: t.id, name: t.name, color: t.color, amt, yrs: kind === 'min' ? 1 : F.contractYears(me.age, o, rng), kind, role: better < 4 ? 'Starter' : better < 8 ? 'Rotation' : 'Bench' });
+  }
+  offers.sort((a, b) => b.amt - a.amt);
+  const own = offers.find(x => x.team === me.team);
+  c.faOffers = [...offers.slice(0, 5).filter(x => x !== own), ...(own ? [own] : [])].sort((a, b) => b.amt - a.amt);
+  if (!c.faOffers.length) c.faOffers = [{ team: w.teams.pro[0].id, name: w.teams.pro[0].name, color: w.teams.pro[0].color, amt: F.minSalary(cba, me.yos), yrs: 1, kind: 'min', role: 'Bench' }];
+  c.news.unshift(`Free agent. ${c.faOffers.length} offer${c.faOffers.length === 1 ? '' : 's'} on the table.`);
+}
+
+export function signOffer(c: Career, team: string) {
+  const o = c.faOffers!.find(x => x.team === team)!;
+  const t = c.world.teams.pro.find(x => x.id === team)!;
+  const stay = c.player.team === team;
+  moveMe(c, t);
+  c.player.c = { amt: o.amt, yrs: o.yrs, kind: o.kind };
+  c.news.unshift(`${stay ? 'Re-signs with' : 'Signs with'} the ${t.name}: ${o.yrs} yr${o.yrs > 1 ? 's' : ''}, ${F.money(o.amt)}/yr.`);
+  c.faOffers = undefined;
+  startSeason(c, 'pro', idxOf(c, 'pro', team), c.yearAtLevel + 1);
+}
+
+export function retire(c: Career, msg?: string) {
+  c.step = 'retired';
+  moveMe(c, null);
+  c.player.ret = c.world.year; delete c.player.c;
+  c.news.unshift(msg ?? `${c.player.name} retires after ${c.history.filter(h => h.level === 'pro').length} pro seasons.`);
+}
+
+export const contractLabel = (c: Career) => {
+  const k = c.player.c;
+  return k ? `${F.money(k.amt)}/yr · ${k.yrs} yr${k.yrs === 1 ? '' : 's'} left · ${k.kind}` : 'No contract';
+};
+export { payroll };
 
 export function careerTotals(c: Career, level?: Level) {
   const h = c.history.filter(x => !level || x.level === level);
@@ -239,15 +357,22 @@ export function careerTotals(c: Career, level?: Level) {
 
 export { standings, team };
 
-const KEY = 'bcg-career-v1';
-export function saveCareer(c: Career) { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch { /* storage unavailable */ } }
+const KEY = 'bcg-career-v2';
+export function saveCareer(c: Career) {
+  try {
+    // league rosters point at world players: store ids only
+    const lg = { ...c.league, teams: c.league.teams.map(t => ({ ...t, players: t.players.map(p => p.id) })) };
+    localStorage.setItem(KEY, JSON.stringify({ ...c, player: undefined, league: lg }));
+  } catch (e) { console.warn('save failed', e); }
+}
 export function loadCareer(): Career | null {
   try {
     const s = localStorage.getItem(KEY);
     if (!s) return null;
     const c: Career = JSON.parse(s);
-    c.dev ??= initDev(c.player, c.potential, new Rng(c.seed + 99)); // saves from before development existed
-    c.dev.intensity ??= 'normal'; c.dev.school ??= 'some'; c.dev.gpa ??= 3; c.dev.work ??= 0; c.dev.workDays ??= 0;
+    if (c.v !== 2) return null;
+    c.player = c.world.players.me;
+    for (const t of c.league.teams) t.players = (t.players as unknown as string[]).map(id => c.world.players[id]).filter(Boolean);
     return c;
   } catch { return null; }
 }

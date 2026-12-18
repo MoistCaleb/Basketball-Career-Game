@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { ARCHETYPES, BONUS_POINTS, buildPlayer, GROUPS, HEIGHTS, newCareer, potentialGrade, previewLeague, type Archetype, type Career, type CreateInput } from '../career/career';
+import { ARCHETYPES, BONUS_POINTS, buildPlayer, GROUPS, HEIGHTS, newCareer, potentialGrade, type Archetype, type Career, type CreateInput } from '../career/career';
 import { rating } from '../league/league';
+import { genWorld, leagueFor } from '../world/world';
 import { ovr } from '../sim/generate';
 import { POSITIONS, type Pos } from '../sim/types';
 import { Ratings } from './PlayerCard';
@@ -14,7 +15,8 @@ export function CreatePlayer({ onDone, onBack }: { onDone: (c: Career) => void; 
   const set = (p: Partial<CreateInput>) => setInp(x => ({ ...x, ...p }));
   const used = Object.values(inp.alloc).reduce((a, b) => a + b, 0);
   const { player, potential } = useMemo(() => buildPlayer(inp, seed), [inp, seed]);
-  const hs = useMemo(() => previewLeague('hs', (seed * 7 + 1) >>> 0), [seed]);
+  const world = useMemo(() => genWorld((seed * 7 + 1) >>> 0), [seed]);
+  const hs = useMemo(() => leagueFor(world, 'hs', 1), [world]);
 
   const pickPos = (pos: Pos) => {
     const [lo, hi] = HEIGHTS[pos];
@@ -37,7 +39,7 @@ export function CreatePlayer({ onDone, onBack }: { onDone: (c: Career) => void; 
           const starter = ovr(t.players[POSITIONS.indexOf(inp.pos)]);
           const role = ovr(player) >= starter ? 'Starter' : ovr(player) >= starter - 6 ? 'Rotation' : 'Bench';
           return (
-            <button key={t.id} className="grow pickrow" onClick={() => onDone(newCareer(inp, idx, seed))}>
+            <button key={t.id} className="grow pickrow" onClick={() => onDone(newCareer(inp, idx, seed, world))}>
               <span className="dot" style={{ background: t.color }} />
               <div className="gteams"><b>{t.name}</b><small>{hs.confs.find(c => c.teams.includes(t.id))!.name} · Team OVR {Math.round(r)} · Projected role: {role}</small></div>
               <span className="stars">{'★'.repeat(Math.max(1, Math.min(5, Math.round((r - 30) / 4))))}</span>

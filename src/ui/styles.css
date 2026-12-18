@@ -159,3 +159,25 @@ button:disabled { opacity: .5; }
 .train { display: grid; gap: 8px; }
 .gpa { font-size: 14px; color: var(--dim); } .gpa b { color: var(--text); }
 .gpa.warn { color: #ffb3b3; } .gpa.warn b { color: #ff6b6b; }
+
+/* World */
+.world { display: grid; gap: 10px; }
+.world .rank { width: 20px; font-size: 12px; text-align: right; }
+.dot.big { width: 22px; height: 22px; }
+.capbar { position: relative; height: 10px; background: var(--line); border-radius: 5px; margin: 4px 0; }
+.capbar em { display: block; height: 100%; border-radius: 5px; }
+.capbar i { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); }
+.capbar i.tax { background: #ff6b6b; }
+.roster tr { cursor: pointer; }
+.roster tr.cut td { border-bottom: 2px solid var(--accent); }
+.roster tr.mine td { background: rgba(255, 138, 42, .12); }
+.roster .num { display: inline-block; width: 22px; color: var(--dim); }
+.terms td { text-align: left; } .terms td:last-child { text-align: right; }
+.hrow { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font-size: 13px; padding: 6px 2px; border-bottom: 1px solid var(--line); }
+.hrow small { flex-basis: 100%; }
+.prog { position: relative; height: 32px; background: var(--line); border-radius: 10px; overflow: hidden; }
+.prog em { position: absolute; inset: 0 auto 0 0; background: var(--accent); opacity: .35; transition: width .2s; }
+.prog small { position: relative; display: block; line-height: 32px; text-align: center; color: var(--text); }
+.tabs { overflow-x: auto; }
+.tabs button { white-space: nowrap; }
+.world .gteams b { margin-left: 0; }

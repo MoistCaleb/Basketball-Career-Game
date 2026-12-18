@@ -8,12 +8,12 @@ import {
 import { BoxScore } from './BoxScore';
 import { Viewer } from './Viewer';
 
-type Tab = 'me' | 'games' | 'standings' | 'playoffs' | 'leaders';
+type Tab = string;
 const tick = () => new Promise(r => setTimeout(r, 0));
 
 export interface CareerHooks {
   teamId: string; title: string; subtitle: string;
-  tab: { label: string; render: () => React.ReactNode };
+  tabs: { key: string; label: string; render: () => React.ReactNode }[];
   endPanel: () => React.ReactNode; persist: () => void;
   afterDay: (played: Game[]) => void;
 }
@@ -79,7 +79,7 @@ export function LeagueView({ lg, onMenu, career }: { lg: League; onMenu: () => v
       {lg.phase === 'done' && career?.endPanel()}
       {lg.phase === 'done' && lg.champ && <div className="champ"><span className="dot" style={{ background: team(lg, lg.champ).color }} />{team(lg, lg.champ).name} win the title</div>}
       <div className="seg tabs">
-        {((career ? ['me'] : []).concat(['games', 'standings', 'playoffs', 'leaders']) as Tab[]).map(t => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'me' ? career!.tab.label : t[0].toUpperCase() + t.slice(1)}</button>)}
+        {[...(career?.tabs.slice(0, 1) ?? []).map(x => [x.key, x.label]), ...['games', 'standings', 'playoffs', 'leaders'].map(t => [t, t[0].toUpperCase() + t.slice(1)]), ...(career?.tabs.slice(1) ?? []).map(x => [x.key, x.label])].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
       </div>
 
       {tab === 'games' && (
@@ -94,7 +94,7 @@ export function LeagueView({ lg, onMenu, career }: { lg: League; onMenu: () => v
           {!today.length && !lastDay.length && <p className="dim">No games today.</p>}
         </section>
       )}
-      {tab === 'me' && career?.tab.render()}
+      {career?.tabs.find(x => x.key === tab)?.render()}
       {tab === 'standings' && <Standings lg={lg} mine={career?.teamId} />}
       {tab === 'playoffs' && (lg.brackets.length ? lg.brackets.slice().reverse().map(b => <BracketView key={b.id} lg={lg} b={b} onBox={openBox} />) : <p className="dim">Postseason starts after the regular season.</p>)}
       {tab === 'leaders' && <Leaders lg={lg} />}
