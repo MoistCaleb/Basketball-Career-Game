@@ -58,8 +58,12 @@ export function buildReplay(g: GameResult): Replay {
 
   // 2. Director: schedule intents, ball actions and misc changes.
   const intents: Intent[] = [], balls: BallAct[] = [], misc: Misc[] = [];
-  const go = (id: string, t: number, tgt: XY | Fn, spd: number, end?: number) =>
+  const busy = new Map<string, [number, number][]>();
+  const go = (id: string, t: number, tgt: XY | Fn, spd: number, end?: number) => {
     intents.push({ vt: t, id, fn: typeof tgt === 'function' ? tgt : () => tgt, spd, end });
+    (busy.get(id) ?? busy.set(id, []).get(id)!).push([t, end ?? t + 1.2]);
+  };
+  const free = (id: string, a: number, b: number) => !(busy.get(id) ?? []).some(([x, y]) => x < b && y > a);
   const fly = (t: number, to: string | XY, dur: number, arc: number) => balls.push({ vt: t, k: 'fly', to, dur, arc });
   const spotsBy: [Record<string, XY>, Record<string, XY>] = [{}, {}];
 
@@ -102,6 +106,7 @@ export function buildReplay(g: GameResult): Replay {
         if (len > 1.5) { go(r, vb - 1.4, toward(catchAt, rim(dir), 5), RUN, vb - 0.7); }
         go(r, vb - 0.7, catchAt, RUN);
         offBallCut(team().filter(x => x !== h && x !== r && x !== screener), t0, vb, dir, spots);
+        team().forEach(id => drift(id, t0, vb, dir, spots, id === h));
         fly(vb - 0.4, r, 0.4, 0.8);
         h = r; t0 = vb;
         continue;
@@ -110,6 +115,8 @@ export function buildReplay(g: GameResult): Replay {
         const loc: XY = [b.x!, b.y!];
         if (len > 2.8) ballAction(h, t0, vb - 1.3, side, dir, null);
         go(h, Math.max(t0, vb - (b.shot === 'rim' ? 1.4 : 0.9)), loc, b.shot === 'rim' ? RUN : JOG);
+        offBallCut(team().filter(x => x !== h), t0, vb - 0.6, dir, spots);
+        team().forEach(id => drift(id, t0, vb - 0.3, dir, spots, id === h));
         spots[h] = loc;
         const air = b.shot === 'rim' ? 0.45 : b.shot === 'three' ? 1.0 : 0.8;
         fly(vb, rim(dir), air, b.shot === 'rim' ? 2 : 6);
@@ -129,7 +136,11 @@ export function buildReplay(g: GameResult): Replay {
         }
         return;
       }
-      if (b.type === 'turnover') { if (len > 2) ballAction(h, t0, vb, side, dir, null); return; }
+      if (b.type === 'turnover') {
+        if (len > 2) ballAction(h, t0, vb, side, dir, null);
+        team().forEach(id => drift(id, t0, vb, dir, spots, id === h));
+        return;
+      }
       return; // anything else ends the half-court sequence
     }
   };
@@ -161,8 +172,48 @@ export function buildReplay(g: GameResult): Replay {
     return null;
   };
 
+  /** Keep everyone alive between scripted actions: relocate, probe, seal, flash. */
+  const drift = (id: string, t0: number, t1: number, dir: Dir, spots: Record<string, XY>, holder: boolean) => {
+    let t = t0 + rng.range(0, 0.3), prev: XY | null = null;
+    while (t1 - t > 0.6) {
+      const e = Math.min(t1 - 0.1, t + rng.range(0.8, 1.6));
+      if (free(id, t, e)) {
+        const base = spots[id] ?? at(dir, 20, 25), r = rim(dir), d = dist(base, r);
+        let pt: XY;
+        if (holder) pt = [base[0] + dir * rng.range(-2, 5), base[1] + rng.range(-8, 8)]; // probing dribble
+        else if (d < 9) pt = rng.chance(0.5) ? [base[0], 25 + (base[1] < 25 ? -1 : 1) * rng.range(4, 10)] : at(dir, rng.range(10, 15), 25 + rng.range(-6, 6)); // seal / short corner / flash high
+        else {
+          const a = Math.atan2(base[1] - 25, (base[0] - r[0]) * -dir) + rng.range(-0.6, 0.6);
+          const rr = d + rng.range(-5, 2);
+          pt = [r[0] - dir * Math.cos(a) * rr, 25 + Math.sin(a) * rr]; // slide along the arc
+        }
+        pt = [Math.max(1, Math.min(93, pt[0])), Math.max(2, Math.min(48, pt[1]))];
+        // pace it so they're still moving when the slice ends (no arrive-and-wait)
+        const spd = Math.max(5, Math.min(RUN, (dist(prev ?? base, pt) / (e - t)) * 0.9));
+        go(id, t, pt, spd, e);
+        prev = pt;
+      }
+      t = e;
+    }
+  };
+
   const offBallCut = (ids: string[], t0: number, t1: number, dir: Dir, spots: Record<string, XY>) => {
-    if (t1 - t0 < 2.6 || !ids.length || !rng.chance(0.45)) return;
+    if (t1 - t0 < 2.4 || !ids.length) return;
+    // Pin-down: a big screens a wing, who dips and curls up to the top.
+    const bigs = ids.filter(x => (players.get(x)?.pos === 'PF' || players.get(x)?.pos === 'C'));
+    const wings = ids.filter(x => !bigs.includes(x));
+    if (bigs.length && wings.length && rng.chance(0.45)) {
+      const b = rng.pick(bigs), w = rng.pick(wings), ws = spots[w] ?? at(dir, 20, 10), t = t0 + 0.3;
+      if (!free(b, t, t + 1.8) || !free(w, t, t + 1.8)) return;
+      const screenAt = toward(ws, rim(dir), 7);
+      go(b, t, screenAt, RUN, t + 1.6);
+      go(w, t, at(dir, 3, ws[1] < 25 ? 8 : 42), RUN, t + 1.0);
+      const curl: XY = at(dir, rng.range(17, 23), 25 + (ws[1] < 25 ? -1 : 1) * rng.range(2, 9));
+      go(w, t + 1.0, curl, RUN); spots[w] = curl;
+      go(b, t + 1.6, spots[b] ?? at(dir, 5, 25), JOG);
+      return;
+    }
+    if (!rng.chance(0.6)) return;
     const c = rng.pick(ids);
     const s = spots[c] ?? at(dir, 20, 25);
     const end = t0 + 0.4 + 1.6;
@@ -314,8 +365,16 @@ export function buildReplay(g: GameResult): Replay {
         target = toward(m, r, d);
         const bd = dist(ballPos, r);
         if (!onBall && bd < 16) target = lerp(target, ballPos, 0.35 * (1 - bd / 16));
+        target = [target[0] + Math.sin(now * 2.1 + k) * 1.2, target[1] + Math.cos(now * 1.7 + k * 1.3) * 1.6]; // stance slides
         spd = RUN;
-      } else if (it) { target = it.fn(world); spd = it.spd; }
+      } else if (it) {
+        target = it.fn(world); spd = it.spd;
+        if (side === off && !temp.has(id)) {
+          // never fully still on offense: slow sway around the spot
+          target = [target[0] + Math.sin(now * 1.4 + k * 1.7) * 2.5, target[1] + Math.cos(now * 1.1 + k * 2.3) * 3.5];
+          spd = Math.max(spd, 8);
+        }
+      }
       else { target = sp[k]; spd = 0; }
       const p = sp[k], v = vel[k];
       const dx = target[0] - p[0], dy = target[1] - p[1], dd = Math.hypot(dx, dy);
