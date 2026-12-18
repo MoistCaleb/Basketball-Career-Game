@@ -78,16 +78,33 @@ function flush(p: Player, d: Dev) {
 }
 
 /** One day of the season. Returns news lines. */
-export function dailyGrowth(p: Player, d: Dev, s: Dev['last'] | undefined, gamesInSeason: number, teamPlayed: boolean, rng: Rng, gpw = 3.5, level: Level = 'pro', mult = 1, injMult = 1): string[] {
+/**
+ * One calendar day. Game days grow you through minutes and a short shootaround; training days (off days)
+ * carry most of the practice work; travel days give nothing. `offRatio` = games / off days, so a season's
+ * total practice is the same whatever the calendar looks like. `cal` false = old one-day-per-game leagues.
+ */
+export function dailyGrowth(p: Player, d: Dev, s: Dev['last'] | undefined, gamesInSeason: number, teamPlayed: boolean, rng: Rng, gpw = 3.5, level: Level = 'pro', mult = 1, injMult = 1, kind: 'game' | 'train' | 'travel' | 'rest' = teamPlayed ? 'game' : 'rest', offRatio = 0): string[] {
   const news: string[] = [];
   const cur = s ?? d.last;
   const played = cur.gp > d.last.gp;
   const delta = { min: cur.min - d.last.min, pts: cur.pts - d.last.pts, reb: cur.reb - d.last.reb, ast: cur.ast - d.last.ast, stl: cur.stl - d.last.stl, blk: cur.blk - d.last.blk, tpm: cur.tpm - d.last.tpm };
   d.last = { ...cur };
   if (played) d.gp++;
+  const cal = offRatio > 0;
+  if (cal && d.injury) {
+    d.injury.weeks -= 1 / 7;
+    if (d.injury.weeks <= 0) { news.push(`Back from injury (${d.injury.name}).`); d.injury = null; }
+  }
+  const share = practiceShare(level, d.school), train = d.focus === 'rest' ? 0.5 : INTENSITY[d.intensity].mult;
+  if (kind === 'train' && cal && !d.injury) {
+    const rate = annualRate(p.age, d.curve, d.peak) * d.ethic * mult;
+    for (const k of KEYS) d.xp[k] += (Math.max(0, d.ceil[k] - p.r[k]) * rate / gamesInSeason) * 0.15 * share * train * focusMult(d.focus, k) * offRatio;
+    d.xp.iq += (1 - share) * 0.1 * (22 / gamesInSeason) * offRatio;
+    flush(p, d);
+  }
   if (!teamPlayed) return news;
 
-  if (d.injury) {
+  if (!cal && d.injury) {
     d.injury.weeks -= 1 / gpw;
     if (d.injury.weeks <= 0) { news.push(`Back from injury (${d.injury.name}).`); d.injury = null; }
   }
@@ -99,13 +116,13 @@ export function dailyGrowth(p: Player, d: Dev, s: Dev['last'] | undefined, games
     stl: delta.stl >= 2 ? 0.06 : 0, blk: delta.blk >= 2 ? 0.06 : 0,
   };
   // Growth = games (minutes) + practice (skills share x intensity x focus) + big-game bumps
-  const share = practiceShare(level, d.school), train = d.focus === 'rest' ? 0.5 : INTENSITY[d.intensity].mult;
+  const pw = cal ? 0.2 : 0.35;
   for (const k of KEYS) {
     const gap = Math.max(0, d.ceil[k] - p.r[k]);
-    d.xp[k] += (gap * rate / gamesInSeason) * (0.25 * minMult + 0.35 * share * train * focusMult(d.focus, k)) + (prod[k] ?? 0);
+    d.xp[k] += (gap * rate / gamesInSeason) * (0.25 * minMult + pw * share * train * focusMult(d.focus, k)) + (prod[k] ?? 0);
   }
   // School time: IQ grows regardless of ceiling
-  d.xp.iq += (1 - share) * 0.25 * (22 / gamesInSeason);
+  d.xp.iq += (1 - share) * (cal ? 0.15 : 0.25) * (22 / gamesInSeason);
   if (level === 'college') {
     d.gpa = Math.max(0, Math.min(4, d.gpa + (SCHOOL[d.school].gpa + (p.r.iq - 50) * 0.01 - d.gpa) * 0.08 + rng.normal(0, 0.04)));
     if (d.gpa < 2.2 && !d.warned) { d.warned = true; news.push(`Academic warning: GPA ${d.gpa.toFixed(2)}. Below 2.0 risks your scholarship.`); }

@@ -1,4 +1,4 @@
-import { seasonResult, type Game } from '../league/league';
+import { allStarDay, seasonResult, type Game } from '../league/league';
 import { ovr } from '../sim/generate';
 import { Rng } from '../sim/rng';
 import * as F from '../world/finance';
@@ -93,7 +93,7 @@ export function setStyle(c: Career, k: 'pace' | 'three' | 'youth', v: number) {
 export function jobAfterDay(c: Career, _played: Game[]) {
   const lg = c.league, j = c.job!;
   if (lg.phase !== 'regular') return;
-  if (lg.day === Math.round(lg.days.length * 0.5) && c.allStar !== c.season) { c.allStar = c.season; c.news.unshift(...allStar(c.world, lg)); }
+  if (lg.day === allStarDay(lg) && c.allStar !== c.season) { c.allStar = c.season; c.news.unshift(...allStar(c.world, lg)); }
   if (lg.day === Math.round(lg.days.length * 0.6) && c.deadline !== c.season) {
     c.deadline = c.season;
     const ts = tradeWindow(c.world, new Rng((c.seed + c.season * 61) >>> 0), { lg, deadline: true, max: 5, skip: j.role === 'gm' ? j.team : undefined });

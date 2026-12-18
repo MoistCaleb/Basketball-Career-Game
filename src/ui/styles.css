@@ -317,3 +317,11 @@ button.on { border-color: var(--accent); color: var(--accent); }
 .tlab { font-size: 8px; fill: var(--dim); }
 .moments { list-style: none; padding: 0; margin: 4px 0 0; display: flex; flex-direction: column; gap: 6px; }
 .moments li { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cday { display: grid; gap: 2px; justify-items: center; text-align: center; padding: 6px 2px; border-radius: 8px; background: #1d2028; min-width: 0; }
+.cday small { font-size: 10px; color: var(--dim); white-space: nowrap; }
+.cday b { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.cday.train b, .cday.rest b { color: var(--dim); font-weight: 500; }
+.cday.travel b { color: #6aa8ff; font-weight: 500; }
+.cday.game, .cday.b2b { background: #262a34; }
+.cday i { font-style: normal; font-size: 9px; color: #ffc23d; }

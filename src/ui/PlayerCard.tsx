@@ -62,6 +62,7 @@ export function PlayerCard({ c, onChange, view = 'overview', setView, onPlayer }
             {meter('Morale', m)}
             {meter('Coach trust', tr)}
             {meter('Team chemistry', Math.round(c.story?.chem ?? 55))}
+            {meter('Freshness', 100 - Math.round(c.fat ?? 0))}
             {(c.story?.mentor || c.story?.nag) && <small className="dim">{[c.story.mentor && `Mentored by ${c.story.mentor} (faster growth)`, c.story.nag && `Nagging ${c.story.nag.name}: higher injury risk for ${c.story.nag.games} more games`].filter(Boolean).join(' · ')}</small>}
             {<label className="chk"><input type="checkbox" checked={!!c.story?.load} onChange={e => { storyOf(c).load = e.target.checked; onChange(); }} /> Load management: sit out every fourth day (30% less injury risk)</label>}
             <small className="dim">{m < 35 ? 'Unhappy with your role.' : m > 75 ? 'Loving it here.' : 'Content.'} {tr >= 70 ? 'The coach leans on you late in games.' : tr < 35 ? 'The coach has you on a short leash.' : 'Earn more trust with efficient production.'}</small>

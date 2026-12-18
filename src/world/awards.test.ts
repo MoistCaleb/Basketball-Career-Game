@@ -1,4 +1,4 @@
-import { simDay } from '../league/league';
+import { allStarDay, simDay } from '../league/league';
 import { Rng } from '../sim/rng';
 import { allStar, genWorld, leagueFor, offseason, recordSeason, LV } from './world';
 import { careerLeaders, HONOR } from './awards';
@@ -11,7 +11,7 @@ test('awards, all-stars, records, injuries and the hall of fame', () => {
     for (const lv of y === 0 ? LV : (['pro'] as const)) {
       const lg = leagueFor(w, lv, 500 + y);
       let g = 0;
-      while (lg.phase !== 'done' && g++ < 500) { simDay(lg); if (lv === 'pro' && lg.phase === 'regular' && lg.day === Math.round(lg.days.length / 2)) allStar(w, lg); }
+      while (lg.phase !== 'done' && g++ < 500) { simDay(lg); if (lv === 'pro' && lg.phase === 'regular' && lg.day === allStarDay(lg)) allStar(w, lg); }
       if (lv === 'pro') { injuries += lg.inj?.length ?? 0; longInj += lg.inj?.filter(x => x[2] >= 15).length ?? 0; }
       recordSeason(w, lg);
     }

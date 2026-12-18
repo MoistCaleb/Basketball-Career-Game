@@ -10,7 +10,7 @@ import { intlTournament, myIntl, summerLeague, INTL_EVERY, type SummerReport } f
 import { genPlayer, ovr, personName } from '../sim/generate';
 import { Rng } from '../sim/rng';
 import type { Level, Player, Pos, RatingKey } from '../sim/types';
-import { LEVEL_NAME, newLeague, seasonResult, simDay, type LogRow, standings, team, POSITIONS_ORDER, type Game, type League } from '../league/league';
+import { LEVEL_NAME, allStarDay, gamesPerTeam, teamDay, newLeague, seasonResult, simDay, type LogRow, standings, team, POSITIONS_ORDER, type Game, type League } from '../league/league';
 import { devBonus, teamYouth, genWorld, leagueFor, offseason as worldOffseason, playersOf, payroll, recordSeason, teamRating, LV, type World, type WPlayer, type WTeam } from '../world/world';
 import * as F from '../world/finance';
 import { forceTrade, tradeWindow } from '../world/trades';
@@ -55,6 +55,8 @@ export interface Career {
   job?: J.Job; jobOffers?: J.JobOffer[]; tvOffer?: { net: string; pay: number }; pastJobs?: J.Job[];
   /** summer league and international reports */ summer?: SummerReport[];
   /** 0-100 */ morale?: number; trust?: number; tradeReq?: boolean;
+  /** 0-100 schedule fatigue; road games in a row; what the last calendar day was */
+  fat?: number; road?: number; dayKind?: DayKind;
   nextSeed?: number;
   draft?: { pick: number | null; team: string };
   news: string[];
@@ -62,6 +64,23 @@ export interface Career {
 
 const GPW: Record<Level, number> = { hs: 2, college: 2.2, pro: 3.5 };
 export const gamesPerWeek = (l: Level) => GPW[l];
+export type DayKind = 'game' | 'b2b' | 'train' | 'travel' | 'rest';
+const dayOf = (g: Game) => Number(/^d(\d+)g/.exec(g.id)?.[1] ?? -1);
+/** Next few calendar days for a team: what's on and where. */
+export function upcoming(lg: League, id: string, n = 7) {
+  const out: { d: number; g?: Game; kind: DayKind }[] = [];
+  if (lg.phase !== 'regular') return out;
+  let last = -1;
+  for (let d = lg.day - 1; d >= 0 && last < 0; d--) if (teamDay(lg, id, d).g) last = d;
+  let venue = last >= 0 ? teamDay(lg, id, last).venue : id;
+  for (let d = lg.day; d < lg.days.length && out.length < n; d++) {
+    const t = teamDay(lg, id, d);
+    if (t.g) { out.push({ d, g: t.g, kind: last === d - 1 ? 'b2b' : 'game' }); last = d; venue = t.venue; continue; }
+    const nx = teamDay(lg, id, d + 1);
+    out.push({ d, kind: nx.g && nx.venue !== venue && lg.level !== 'hs' ? 'travel' : 'train' });
+  }
+  return out;
+}
 const clamp = (v: number) => Math.max(20, Math.min(99, Math.round(v)));
 const grade = ['F', 'D', 'D+', 'C-', 'C', 'C+', 'B-', 'B', 'B+', 'A-', 'A', 'A+'];
 /** Scout's read on potential: a fuzzy letter grade. */
@@ -219,7 +238,7 @@ export function startBackgroundSim(c: Career): BgJob {
       while (lg.phase !== 'done' && d < 600) {
         simDay(lg); d++;
         if (lg.level === 'pro' && lg.phase === 'regular') {
-          if (lg.day === Math.round(lg.days.length * 0.5)) allStar(w, lg);
+          if (lg.day === allStarDay(lg)) allStar(w, lg);
           if (lg.day === Math.round(lg.days.length * 0.6) && w.dl !== w.year) { w.dl = w.year; tradeWindow(w, new Rng((c.seed + c.season * 61) >>> 0), { lg, deadline: true, max: 5 }); }
         }
         if (d % 2 === 0) {
@@ -331,6 +350,7 @@ export function startSeason(c: Career, level: Level, teamIdx: number, yearAtLeve
   c.season++; c.level = level; c.teamIdx = teamIdx; c.yearAtLevel = yearAtLevel;
   c.player.id = 'me';
   c.player.inj = c.dev.injury ? 1 : 0;
+  c.fat = 10; c.road = 0;
   if (level === 'pro' && yearAtLevel <= 2 && c.player.team) summer(c);
   if (level === 'pro') {
     ceilFloor(c.player, c.dev, 82); c.potential = ceilOvr(c.player, c.dev); c.player.pot = c.potential;
@@ -376,12 +396,14 @@ export function afterDay(c: Career, played: Game[]) {
   if (c.job) return J.jobAfterDay(c, played);
   const lg = c.league, t = myTeam(c);
   const teamPlayed = played.some(g => g.home === t.id || g.away === t.id);
-  const games = lg.days.length;
+  const games = gamesPerTeam(lg);
+  const offRatio = lg.gpt ? games / Math.max(1, lg.days.length - games) : 0;
+  const kind = scheduleDay(c, played, teamPlayed);
   const rng = new Rng((c.seed ^ (c.season * 7919 + lg.day * 104729)) >>> 0);
   const s = lg.stats['me'];
   const before = ovr(c.player);
   const morale = c.morale ?? 60;
-  const news = dailyGrowth(c.player, c.dev, s && { gp: s.gp, min: s.min, pts: s.pts, reb: s.reb, ast: s.ast, stl: s.stl, blk: s.blk, tpm: s.tpm }, games, teamPlayed, rng, GPW[c.level], c.level, (0.85 + 0.3 * morale / 100) * Life.lifeDev(c.life) * PROG[c.diff?.prog ?? 'normal'] * (c.story?.mentor ? 1.06 : 1), Life.lifeInj(c.life) * (c.story?.nag ? 1.5 : 1) * (c.story?.load ? 0.7 : 1));
+  const news = dailyGrowth(c.player, c.dev, s && { gp: s.gp, min: s.min, pts: s.pts, reb: s.reb, ast: s.ast, stl: s.stl, blk: s.blk, tpm: s.tpm }, games, teamPlayed, rng, GPW[c.level], c.level, (0.85 + 0.3 * morale / 100) * Life.lifeDev(c.life) * PROG[c.diff?.prog ?? 'normal'] * (c.story?.mentor ? 1.06 : 1), Life.lifeInj(c.life) * (c.story?.nag ? 1.5 : 1) * (c.story?.load ? 0.7 : 1) * (1 + (c.fat ?? 0) / 120), kind === 'b2b' ? 'game' : kind, offRatio);
   if (teamPlayed && s?.gp) moraleTick(c, news);
   storyDay(c, played, teamPlayed, news);
   const l = lifeOf(c);
@@ -390,7 +412,7 @@ export function afterDay(c: Career, played: Game[]) {
   c.news.unshift(...news.reverse());
   c.news.length = Math.min(c.news.length, 40);
   syncPlayer(c);
-  if (c.level === 'pro' && lg.phase === 'regular' && lg.day === Math.round(lg.days.length * 0.5) && c.allStar !== c.season) {
+  if (c.level === 'pro' && lg.phase === 'regular' && lg.day === allStarDay(lg) && c.allStar !== c.season) {
     c.allStar = c.season;
     const before = c.player.aw?.length ?? 0;
     const news = allStar(c.world, lg);
@@ -416,6 +438,35 @@ export function afterDay(c: Career, played: Game[]) {
   }
 }
 
+/** Fatigue from the calendar: games and back-to-backs build it, off days burn it off, travel nights cost morale. */
+function scheduleDay(c: Career, played: Game[], teamPlayed: boolean): DayKind {
+  const lg = c.league, id = myTeam(c).id;
+  let fat = c.fat ?? 10, kind: DayKind;
+  const g = played.find(x => x.home === id || x.away === id);
+  if (lg.phase === 'regular' || (lg.phase !== 'done' && g && dayOf(g) >= 0 && lg.day > 0)) {
+    // the day just played is the one before lg.day (or the last regular day if the postseason just began)
+    const today = g ? dayOf(g) : lg.day - 1;
+    if (g) {
+      kind = teamDay(lg, id, today - 1).g ? 'b2b' : 'game';
+      fat += kind === 'b2b' ? 11 : 6;
+      const prev = (() => { for (let d = today - 1; d >= 0; d--) { const t = teamDay(lg, id, d); if (t.g) return t; } return undefined; })();
+      if (kind === 'b2b' && prev && prev.venue !== g.home && lg.level !== 'hs') fat += 4; // overnight flight
+      if (g.away === id) c.road = (c.road ?? 0) + 1;
+      else { if ((c.road ?? 0) >= 4) { c.news.unshift(`Home after a ${c.road}-game road trip.`); c.morale = clamp100((c.morale ?? 60) - 1.5); } c.road = 0; }
+    } else {
+      const nx = teamDay(lg, id, lg.day);
+      let lastVenue = id; for (let d = today - 1; d >= 0; d--) { const t = teamDay(lg, id, d); if (t.g) { lastVenue = t.venue!; break; } }
+      kind = nx.g && nx.venue !== lastVenue && lg.level !== 'hs' ? 'travel' : 'train';
+      if (kind === 'travel') { fat -= 3; c.morale = clamp100((c.morale ?? 60) - 0.4); }
+      else fat -= c.dev.focus === 'rest' ? 15 : c.dev.intensity === 'light' ? 12 : c.dev.intensity === 'hard' ? 6 : 9;
+    }
+  } else { kind = teamPlayed ? 'game' : 'rest'; fat += teamPlayed ? 6 : -10; }
+  const before = c.fat ?? 10;
+  c.fat = Math.max(0, Math.min(100, fat)); c.dayKind = kind;
+  if (before < 70 && c.fat >= 70) c.news.unshift('Your legs feel heavy. Rest focus or a lighter load would help.');
+  return kind;
+}
+
 /** Morale follows role and winning; coach trust follows production relative to teammates. */
 function moraleTick(c: Career, news: string[]) {
   const lg = c.league, t = myTeam(c), s = lg.stats['me'], r = lg.rec[t.id];
@@ -423,7 +474,7 @@ function moraleTick(c: Career, news: string[]) {
   const scale = c.level === 'pro' ? 1 : c.level === 'college' ? 40 / 48 : 32 / 48;
   const expect = (rank < 3 ? 32 : rank < 5 ? 28 : rank < 8 ? 20 : rank < 10 ? 12 : 5) * scale;
   const mpg = s.min / s.gp, pct = r.w / Math.max(1, r.w + r.l);
-  const target = Math.max(5, Math.min(98, 62 + (mpg - expect) * 1.6 + (pct - 0.5) * 40 + (c.tradeReq ? -10 : 0) + Life.lifeMorale(c.life) + ((c.story?.chem ?? 55) - 55) / 8));
+  const target = Math.max(5, Math.min(98, 62 + (mpg - expect) * 1.6 + (pct - 0.5) * 40 + (c.tradeReq ? -10 : 0) + Life.lifeMorale(c.life) + ((c.story?.chem ?? 55) - 55) / 8 - Math.max(0, (c.fat ?? 0) - 40) / 4));
   const old = c.morale ?? 60;
   c.morale = old + (target - old) * 0.06;
   // trust: per-36 production against the team's other regulars
@@ -444,7 +495,7 @@ function syncPlayer(c: Career) {
   if (i < 0) return;
   c.player.mb = (c.level === 'pro' ? devBonus(c.player, teamYouth(myWTeam(c))) : 0) + Math.max(-2, ((c.trust ?? 50) - 50) / 7);
   const lp = t.players[i];
-  if (lp !== c.player) { lp.r = { ...c.player.r }; lp.height = c.player.height; }
+  if (lp !== c.player) { lp.r = { ...c.player.r, stam: Math.max(20, c.player.r.stam - Math.round((c.fat ?? 0) * 0.3)) }; lp.height = c.player.height; }
   lp.inj = c.dev.injury ? 1 : c.story?.load && c.league.day % 4 === 0 ? 1 : 0; // load management: rest some days
   const slot = POSITIONS_ORDER.indexOf(lp.pos);
   if (i >= 5 && ovr(lp) > ovr(t.players[slot])) { [t.players[slot], t.players[i]] = [lp, t.players[slot]]; c.news.unshift('Promoted to the starting lineup.'); }

@@ -1,8 +1,8 @@
 import { Timeline, shareCard } from './Timeline';
 import { useEffect, useState } from 'react';
-import { phaseLabel, standings, confOf, type Game } from '../league/league';
+import { gamesPerTeam, phaseLabel, standings, confOf, type Game } from '../league/league';
 import {
-  afterDay, lifeOf, resolveEvent, acceptJob, acceptTv, jobNextSeason, startBackgroundSim, goToCombine, doWorkout, careerTotals, chooseCollege, contractLabel, enterDraft, extensionOffer, ntcEligible, requestTrade, signExtension, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, signOffer, signTwoWay, simOtherLeagues, stageLabel, type Career,
+  afterDay, lifeOf, resolveEvent, acceptJob, acceptTv, upcoming, type DayKind, jobNextSeason, startBackgroundSim, goToCombine, doWorkout, careerTotals, chooseCollege, contractLabel, enterDraft, extensionOffer, ntcEligible, requestTrade, signExtension, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, signOffer, signTwoWay, simOtherLeagues, stageLabel, type Career,
 } from '../career/career';
 import { money } from '../world/finance';
 import { WorldView } from './WorldView';
@@ -183,6 +183,7 @@ function Home({ c, S, teamId, panel, go, bump }: { c: Career; S: ReturnType<type
           : lg.phase !== 'done' && <small className="dim">No game today.</small>}
         {recent && !mineToday.some(x => x.game === recent) && <div className="wideoff col"><small className="dim">Last game</small><GameRow lg={lg} g={recent} mine action={<button onClick={() => S.openBox(recent)}>Box</button>} /></div>}
       </div>
+      <Schedule c={c} teamId={teamId} />
       {c.job ? <JobPanel c={c} onChange={bump} /> : <div className="wideoff"><MeCard c={c} go={go} /></div>}
       <div className="wideoff"><Outlook c={c} /></div>
       {!c.job && <Storylines c={c} />}
@@ -194,6 +195,29 @@ function Home({ c, S, teamId, panel, go, bump }: { c: Career; S: ReturnType<type
       <RecentGames S={S} teamId={teamId} />
       <div className="wideoff section"><h2>News</h2><ul className="news">{c.news.slice(0, 12).map((n, i) => <li key={i}>{n}</li>)}</ul></div>
     </section>
+  );
+}
+
+const KIND: Record<DayKind, string> = { game: '', b2b: 'Back-to-back', train: 'Train', travel: 'Travel', rest: 'Rest' };
+/** The next week on the calendar: games, practice days, travel days. */
+function Schedule({ c, teamId }: { c: Career; teamId: string }) {
+  const lg = c.league, days = upcoming(lg, teamId, 7);
+  if (!days.length) return null;
+  const gp = lg.rec[teamId].w + lg.rec[teamId].l, fat = Math.round(c.fat ?? 0);
+  return (
+    <div className="card col">
+      <div className="teamline"><small className="dim">Schedule · game {Math.min(gp + 1, gamesPerTeam(lg))} of {gamesPerTeam(lg)}</small>{!c.job && <small className="dim" style={{ marginLeft: 'auto' }}>Fatigue <b style={{ color: fat >= 70 ? '#ff5d5d' : fat >= 45 ? '#ffc23d' : 'var(--text)' }}>{fat}</b></small>}</div>
+      <div className="cal">{days.map(x => {
+        const opp = x.g && lg.teams.find(t => t.id === (x.g!.home === teamId ? x.g!.away : x.g!.home));
+        return (
+          <div key={x.d} className={`cday ${x.kind}`}>
+            <small>{x.d === lg.day ? 'Today' : `Day ${x.d + 1}`}</small>
+            {opp ? <b>{x.g!.home === teamId ? 'vs' : '@'} {opp.abbr}</b> : <b>{KIND[x.kind]}</b>}
+            {x.kind === 'b2b' && <i>B2B</i>}
+          </div>
+        );
+      })}</div>
+    </div>
   );
 }
 

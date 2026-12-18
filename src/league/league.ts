@@ -23,6 +23,8 @@ export interface League {
   best?: Record<string, [number, string, string, string]>;
   /** injuries this season: [day, player id, games] */
   inj?: [number, string, number][];
+  /** calendar day of the All-Star Game (pro), games per team */
+  asd?: number; gpt?: number;
   /** a player whose every game is logged (the user) */
   track?: string; log?: LogRow[];
 }
@@ -107,10 +109,30 @@ export function makeLeague(level: Level, seed: number, teams: Team[], rng = new 
     v: 1, level, seed, year, teams, confs, days: [], day: 0, phase: 'regular',
     rec: Object.fromEntries(ids.map(id => [id, { w: 0, l: 0, cw: 0, cl: 0, pf: 0, pa: 0, strk: 0 }])), stats: {}, brackets: [],
   };
-  lg.days = rounds.map((r, d) => r.map(([home, away], k) => { const id = `d${d}g${k}`; return { id, home, away, seed: gameSeed(lg, id) }; }));
+  // spread the rounds over a real calendar: pro teams play every other day or so (with back-to-backs),
+  // college and high school about twice a week; empty days are for practice and travel
+  const cal: [string, string][][] = [];
+  const put = (d: number, g: [string, string]) => { while (cal.length <= d) cal.push([]); cal[d].push(g); };
+  let d = 0;
+  rounds.forEach((r, i) => {
+    if (level === 'pro') {
+      for (const g of r) put(d + (rng.chance(0.5) ? 1 : 0), g);
+      d += 2;
+      if (i === Math.floor(rounds.length / 2) - 1) { lg.asd = d + 2; d += 5; } // All-Star break
+    } else { for (const g of r) put(d, g); d += i % 2 ? 4 : 3; }
+  });
+  lg.gpt = rounds.length;
+  lg.days = cal.map((r, d) => r.map(([home, away], k) => { const id = `d${d}g${k}`; return { id, home, away, seed: gameSeed(lg, id) }; }));
   return lg;
 }
 
+export const allStarDay = (lg: League) => lg.asd ?? Math.round(lg.days.length * 0.5);
+export const gamesPerTeam = (lg: League) => lg.gpt ?? lg.days.length;
+/** What a team does on a regular-season calendar day: play (at venue), or an off day. */
+export function teamDay(lg: League, id: string, d: number): { g?: Game; venue?: string } {
+  const g = lg.days[d]?.find(x => x.home === id || x.away === id);
+  return g ? { g, venue: g.home } : {};
+}
 export const team = (lg: League, id: string) => lg.teams.find(t => t.id === id)!;
 export const rating = (t: Team) => t.players.slice(0, 8).reduce((a, p) => a + ovr(p), 0) / 8;
 export const confOf = (lg: League, id: string) => lg.confs.find(c => c.teams.includes(id))!;
