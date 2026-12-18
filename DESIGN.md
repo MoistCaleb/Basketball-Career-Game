@@ -1,17 +1,26 @@
 # Basketball Career Sim — Design v0.1
 
 ## Pillars
-- Mobile, single-player, deep management.
+- Web-based, mobile-first (installable PWA), single-player, deep management.
 - Games fully simulated; player drives decisions, not plays.
 - Simple, clean visuals: flat UI, team colors, stat bars, charts. No generated art.
 
 ## Tech
-- Expo (React Native) + TypeScript.
-- State: Zustand. Saves: SQLite (expo-sqlite), multiple slots, autosave weekly.
+- Vite + React + TypeScript, PWA (installable, offline).
+- Mobile-first layout (portrait, bottom nav), works on desktop.
+- State: Zustand. Saves: IndexedDB (Dexie), multiple slots, autosave weekly, export/import file.
 - Sim engine: pure TS module, seeded RNG, unit-tested, UI-independent.
 
 ## Career Path
-High school → college / overseas → draft → pro → retirement → legacy/HOF.
+High school → college → draft → pro → retirement → legacy/HOF.
+
+| Level | Teams | Games | Playoffs | Opponent strength |
+|---|---|---|---|---|
+| High school (4 yrs) | regional league | ~25 | state tourney, single elim | low |
+| College (1–4 yrs) | conferences | ~32 | conf. tourney + 64-team single elim | mid |
+| Pro | 30 | 82 | 16 teams, best-of-7 | high |
+
+All names fictional (generated teams, cities, players).
 
 ## Systems
 1. **Player**: ~15 attributes (shooting, finishing, playmaking, defense, rebounding, athleticism, IQ), position, archetype, potential, age curve.
@@ -29,9 +38,7 @@ High school → college / overseas → draft → pro → retirement → legacy/H
 Home (week hub) · Player · Training · Schedule/Results · Box Score · League · Finances · Relationships · Inbox/Events · Career/Legacy · Save Slots.
 
 ## MVP Scope
-Pro career only (draft → retirement), one league, weekly loop, sim engine, progression, contracts, saves. Add HS/college, media, endorsements after.
+Full path HS → college → pro, all three leagues, weekly loop, sim engine, progression, contracts, saves. Add media, endorsements, overseas after.
 
 ## Open Questions
-- Fictional league/teams? (required — no real names/branding)
-- Season length / league size?
-- Monetization (none / one-time / ads)?
+- None blocking. Free, no monetization.
