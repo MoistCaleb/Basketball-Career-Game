@@ -1,10 +1,11 @@
 import { genPlayer, ovr } from '../sim/generate';
 import { Rng } from '../sim/rng';
 import type { Level, Player, Pos, RatingKey } from '../sim/types';
-import { newLeague, simDay, standings, team, POSITIONS_ORDER, type Game, type League } from '../league/league';
-import { genWorld, leagueFor, offseason as worldOffseason, playersOf, payroll, recordSeason, teamRating, LV, type World, type WPlayer, type WTeam } from '../world/world';
+import { newLeague, seasonResult, simDay, standings, team, POSITIONS_ORDER, type Game, type League } from '../league/league';
+import { devBonus, teamYouth, genWorld, leagueFor, offseason as worldOffseason, playersOf, payroll, recordSeason, teamRating, LV, type World, type WPlayer, type WTeam } from '../world/world';
 import * as F from '../world/finance';
-import { tradeWindow } from '../world/trades';
+import { forceTrade, tradeWindow } from '../world/trades';
+import { allStar, considerHof, HONOR, hofScore, HOF_LINE } from '../world/awards';
 import { ceilFloor, ceilOvr, dailyGrowth, initDev, newSeasonDev, offseason, scoutRange, type Dev } from './dev';
 
 export type Archetype = 'shot' | 'sniper' | 'slasher' | 'playmaker' | 'lockdown' | 'twoway' | 'stretch' | 'post' | 'protector';
@@ -37,7 +38,8 @@ export interface Career {
   league: League; step: Step; history: SeasonLine[]; dev: Dev;
   offers?: { idx: number; name: string; color: string; stars: number; role: string }[];
   faOffers?: FaOffer[];
-  deadline?: number;
+  deadline?: number; allStar?: number;
+  /** 0-100 */ morale?: number; trust?: number; tradeReq?: boolean;
   nextSeed?: number;
   draft?: { pick: number | null; team: string };
   news: string[];
@@ -104,31 +106,50 @@ export function stageLabel(c: Career) {
   return `${c.level === 'hs' ? 'High school' : 'College'} · ${YEAR[c.yearAtLevel - 1]}`;
 }
 
-function seasonResult(lg: League, teamId: string): string {
-  if (lg.champ === teamId) return 'Champion';
-  for (const b of [...lg.brackets].reverse()) {
-    for (let r = b.rounds.length - 1; r >= 0; r--) {
-      const s = b.rounds[r].find(x => x.a === teamId || x.b === teamId);
-      if (s) return b.champ === teamId ? `Won ${b.name.toLowerCase()}` : `Lost in ${b.roundNames[r].toLowerCase()}${b.id.startsWith('ct') ? ' (conf.)' : ''}`;
+interface BgJob { key: string; leagues: League[]; prog: number; fast: boolean; listeners: Set<(f: number) => void>; promise: Promise<void> }
+let bg: BgJob | null = null;
+const bgKey = (c: Career) => `${c.seed}:${c.season}:${c.world.year}`;
+
+/**
+ * The rest of the basketball world plays its season in the background while the user plays theirs,
+ * in small slices so the UI stays smooth. Results are only written to the world at season's end.
+ */
+export function startBackgroundSim(c: Career): BgJob {
+  if (bg?.key === bgKey(c)) return bg;
+  const job: BgJob = { key: bgKey(c), leagues: [], prog: 0, fast: false, listeners: new Set(), promise: Promise.resolve() };
+  const w = c.world, others = LV.filter(l => l !== c.level);
+  job.promise = (async () => {
+    for (let i = 0; i < others.length; i++) {
+      const lg = leagueFor(w, others[i], (c.seed + c.season * 977 + i) >>> 0);
+      const total = lg.days.length + 12;
+      let d = 0;
+      while (lg.phase !== 'done' && d < 600) {
+        simDay(lg); d++;
+        if (lg.level === 'pro' && lg.phase === 'regular') {
+          if (lg.day === Math.round(lg.days.length * 0.5)) allStar(w, lg);
+          if (lg.day === Math.round(lg.days.length * 0.6) && w.dl !== w.year) { w.dl = w.year; tradeWindow(w, new Rng((c.seed + c.season * 61) >>> 0), { lg, deadline: true, max: 5 }); }
+        }
+        if (d % 2 === 0) {
+          job.prog = (i + Math.min(1, d / total)) / others.length;
+          job.listeners.forEach(f => f(job.prog));
+          await new Promise(r => setTimeout(r, job.fast ? 0 : 30));
+        }
+      }
+      job.leagues.push(lg);
     }
-  }
-  return 'Missed postseason';
+  })();
+  bg = job;
+  return job;
 }
 
-/** The rest of the basketball world plays its season too (async, with progress 0-1). */
+/** Finish the other leagues (usually already done in the background) and record them. */
 export async function simOtherLeagues(c: Career, onProgress?: (f: number) => void) {
-  const others = LV.filter(l => l !== c.level);
-  for (let i = 0; i < others.length; i++) {
-    const lg = leagueFor(c.world, others[i], (c.seed + c.season * 977 + i) >>> 0);
-    const total = lg.days.length + 12;
-    let d = 0;
-    while (lg.phase !== 'done' && d < 600) {
-      simDay(lg); d++;
-      if (lg.level === 'pro' && lg.phase === 'regular' && lg.day === Math.round(lg.days.length * 0.6)) tradeWindow(c.world, new Rng((c.seed + c.season * 61) >>> 0), { lg, deadline: true, max: 5 });
-      if (d % 4 === 0) { onProgress?.((i + Math.min(1, d / total)) / others.length); await new Promise(r => setTimeout(r, 0)); }
-    }
-    recordSeason(c.world, lg);
-  }
+  const job = startBackgroundSim(c);
+  job.fast = true;
+  if (onProgress) { job.listeners.add(onProgress); onProgress(job.prog); }
+  await job.promise;
+  for (const lg of job.leagues) recordSeason(c.world, lg);
+  bg = null;
   onProgress?.(1);
 }
 
@@ -136,7 +157,10 @@ export async function simOtherLeagues(c: Career, onProgress?: (f: number) => voi
 export function finishSeason(c: Career) {
   const lg = c.league, t = myTeam(c), s = lg.stats['me'], r = lg.rec[t.id];
   const rng = new Rng(c.seed + c.season * 101);
+  const had = c.player.aw?.length ?? 0;
   recordSeason(c.world, lg);
+  const won = (c.player.aw ?? []).slice(had).filter(([, k]) => k !== 'AS' && k !== 'ASMVP');
+  if (won.length) c.news.unshift(`Honors: ${won.map(([, k]) => HONOR[k]).join(', ')}!`);
   c.history.push({
     season: c.season, age: c.player.age, level: c.level, team: t.name, color: t.color,
     gp: s?.gp ?? 0, min: s ? s.min / s.gp : 0, pts: s ? s.pts / s.gp : 0, reb: s ? s.reb / s.gp : 0, ast: s ? s.ast / s.gp : 0,
@@ -206,15 +230,30 @@ export function afterDay(c: Career, played: Game[]) {
   const rng = new Rng((c.seed ^ (c.season * 7919 + lg.day * 104729)) >>> 0);
   const s = lg.stats['me'];
   const before = ovr(c.player);
-  const news = dailyGrowth(c.player, c.dev, s && { gp: s.gp, min: s.min, pts: s.pts, reb: s.reb, ast: s.ast, stl: s.stl, blk: s.blk, tpm: s.tpm }, games, teamPlayed, rng, GPW[c.level], c.level);
+  const morale = c.morale ?? 60;
+  const news = dailyGrowth(c.player, c.dev, s && { gp: s.gp, min: s.min, pts: s.pts, reb: s.reb, ast: s.ast, stl: s.stl, blk: s.blk, tpm: s.tpm }, games, teamPlayed, rng, GPW[c.level], c.level, 0.85 + 0.3 * morale / 100);
+  if (teamPlayed && s?.gp) moraleTick(c, news);
   if (ovr(c.player) > before) news.push(`Up to ${ovr(c.player)} OVR.`);
   c.news.unshift(...news.reverse());
   c.news.length = Math.min(c.news.length, 40);
   syncPlayer(c);
+  if (c.level === 'pro' && lg.phase === 'regular' && lg.day === Math.round(lg.days.length * 0.5) && c.allStar !== c.season) {
+    c.allStar = c.season;
+    const before = c.player.aw?.length ?? 0;
+    const news = allStar(c.world, lg);
+    const mine = (c.player.aw ?? []).slice(before).map(x => x[1]);
+    c.news.unshift(...news, ...(mine.includes('AS') ? [`You're an All-Star${mine.includes('ASMVP') ? ' and the All-Star Game MVP' : ''}!`] : []));
+  }
   if (c.level === 'pro' && lg.phase === 'regular' && lg.day === Math.round(lg.days.length * 0.6) && c.deadline !== c.season) {
     c.deadline = c.season;
     const before = c.player.team;
-    const ts = tradeWindow(c.world, new Rng((c.seed + c.season * 61) >>> 0), { lg, deadline: true, max: 5, noTradeMe: c.yearAtLevel === 1 });
+    const rngT = new Rng((c.seed + c.season * 61) >>> 0);
+    if (c.tradeReq) {
+      const to = forceTrade(c.world, rngT, 'me', lg);
+      c.news.unshift(to ? 'Your trade request was granted.' : 'No team met the price for you at the deadline. The request stands.');
+      if (to) { c.tradeReq = false; c.morale = 65; }
+    }
+    const ts = tradeWindow(c.world, rngT, { lg, deadline: true, max: 5, noTradeMe: c.yearAtLevel === 1 || !!c.tradeReq });
     c.news.unshift(`Trade deadline: ${ts.length} deal${ts.length === 1 ? '' : 's'} around the league.`);
     if (c.player.team !== before) {
       c.teamIdx = c.world.teams.pro.findIndex(t => t.id === c.player.team);
@@ -223,9 +262,33 @@ export function afterDay(c: Career, played: Game[]) {
   }
 }
 
+/** Morale follows role and winning; coach trust follows production relative to teammates. */
+function moraleTick(c: Career, news: string[]) {
+  const lg = c.league, t = myTeam(c), s = lg.stats['me'], r = lg.rec[t.id];
+  const rank = [...t.players].sort((a, b) => ovr(b) - ovr(a)).findIndex(p => p.id === 'me');
+  const scale = c.level === 'pro' ? 1 : c.level === 'college' ? 40 / 48 : 32 / 48;
+  const expect = (rank < 3 ? 32 : rank < 5 ? 28 : rank < 8 ? 20 : rank < 10 ? 12 : 5) * scale;
+  const mpg = s.min / s.gp, pct = r.w / Math.max(1, r.w + r.l);
+  const target = Math.max(5, Math.min(98, 62 + (mpg - expect) * 1.6 + (pct - 0.5) * 40 + (c.tradeReq ? -10 : 0)));
+  const old = c.morale ?? 60;
+  c.morale = old + (target - old) * 0.06;
+  // trust: per-36 production against the team's other regulars
+  const per36 = (id: string) => { const x = lg.stats[id]; return x && x.min > 30 ? (x.pts + 0.9 * x.reb + 1.4 * x.ast + 1.6 * (x.stl + x.blk) - x.tov) / x.min * 36 : 0; };
+  const mates = t.players.filter(p => p.id !== 'me').map(p => per36(p.id)).filter(Boolean).sort((a, b) => b - a).slice(0, 8);
+  const avg = mates.reduce((a, b) => a + b, 0) / Math.max(1, mates.length);
+  // young players get patience: the gap to veterans counts less
+  const slack = c.player.age <= 23 ? 0.5 : 1;
+  const tt = Math.max(15, Math.min(98, 52 + (per36('me') - avg) * 2.2 * slack + (c.player.r.iq - 70) * 0.3));
+  const ot = c.trust ?? 50;
+  c.trust = ot + (tt - ot) * 0.05;
+  if (old >= 35 && c.morale < 35) news.push('Frustrated with your role. Morale is sinking.');
+  if (ot < 70 && c.trust >= 70) news.push('The coach trusts you: more minutes coming.');
+}
+
 function syncPlayer(c: Career) {
   const t = myTeam(c), i = t.players.findIndex(p => p.id === 'me');
   if (i < 0) return;
+  c.player.mb = (c.level === 'pro' ? devBonus(c.player, teamYouth(myWTeam(c))) : 0) + Math.max(-2, ((c.trust ?? 50) - 50) / 7);
   const lp = t.players[i];
   if (lp !== c.player) { lp.r = { ...c.player.r }; lp.height = c.player.height; }
   lp.inj = c.dev.injury ? 1 : 0;
@@ -305,6 +368,11 @@ export function signTwoWay(c: Career) {
 export function nextProSeason(c: Career) {
   worldYear(c);
   const me = c.player;
+  if (c.tradeReq && me.c && me.c.yrs > 0) {
+    const to = forceTrade(c.world, new Rng((c.seed + c.season * 89) >>> 0), 'me');
+    c.news.unshift(to ? `Trade request granted: you're headed to the ${to.name}.` : 'No team met the price for you this summer.');
+    if (to) { c.tradeReq = false; c.morale = 65; }
+  }
   if (!me.c || me.c.yrs <= 0) { makeFaOffers(c); c.step = 'freeAgent'; return; }
   startSeason(c, 'pro', idxOf(c, 'pro', me.team!), c.yearAtLevel + 1);
 }
@@ -339,13 +407,34 @@ function makeFaOffers(c: Career) {
   c.news.unshift(`Free agent. ${c.faOffers.length} offer${c.faOffers.length === 1 ? '' : 's'} on the table.`);
 }
 
-export function signOffer(c: Career, team: string) {
-  const o = c.faOffers!.find(x => x.team === team)!;
+export const ntcEligible = (c: Career) => ovr(c.player) >= 88 && c.player.yos >= 7;
+export function requestTrade(c: Career, on = true) { c.tradeReq = on; c.news.unshift(on ? 'You asked the front office for a trade.' : 'You withdrew your trade request.'); }
+
+/** One year left on the deal: the team may offer an extension. */
+export function extensionOffer(c: Career) {
+  const me = c.player, k = me.c;
+  if (c.level !== 'pro' || c.step !== 'proChoice' || !k || k.yrs !== 2 || k.kind === 'two-way' || ovr(me) < 78) return null;
+  const rng = new Rng((c.seed + c.season * 313) >>> 0);
+  const amt = F.marketValue(c.world.cba, ovr(me) + (me.age <= 25 ? 1 : 0), me.age + 1, me.yos + 1) * rng.range(0.92, 1.0);
+  return { amt, yrs: F.contractYears(me.age + 1, ovr(me), rng) + (me.age <= 26 ? 1 : 0) };
+}
+export function signExtension(c: Career, ntc = false) {
+  const e = extensionOffer(c)!;
+  const amt = ntc ? e.amt * 0.95 : e.amt;
+  c.player.c = { amt, yrs: 2 + e.yrs, kind: F.kindFor(c.world.cba, amt, c.player.yos), ntc: ntc || undefined };
+  c.news.unshift(`Signs a ${e.yrs}-year extension: ${F.money(amt)}/yr${ntc ? ' with a no-trade clause' : ''}.`);
+  c.tradeReq = false;
+}
+
+export function signOffer(c: Career, team: string, ntc = false) {
+  const o0 = c.faOffers!.find(x => x.team === team)!;
+  const o = ntc ? { ...o0, amt: o0.amt * 0.95 } : o0;
   const t = c.world.teams.pro.find(x => x.id === team)!;
   const stay = c.player.team === team;
   moveMe(c, t);
-  c.player.c = { amt: o.amt, yrs: o.yrs, kind: o.kind };
-  c.news.unshift(`${stay ? 'Re-signs with' : 'Signs with'} the ${t.name}: ${o.yrs} yr${o.yrs > 1 ? 's' : ''}, ${F.money(o.amt)}/yr.`);
+  c.player.c = { amt: o.amt, yrs: o.yrs, kind: o.kind, ntc: ntc || undefined };
+  c.news.unshift(`${stay ? 'Re-signs with' : 'Signs with'} the ${t.name}: ${o.yrs} yr${o.yrs > 1 ? 's' : ''}, ${F.money(o.amt)}/yr${ntc ? ', no-trade clause' : ''}.`);
+  c.tradeReq = false; c.morale = 65;
   c.faOffers = undefined;
   startSeason(c, 'pro', idxOf(c, 'pro', team), c.yearAtLevel + 1);
 }
@@ -355,11 +444,13 @@ export function retire(c: Career, msg?: string) {
   moveMe(c, null);
   c.player.ret = c.world.year; delete c.player.c;
   c.news.unshift(msg ?? `${c.player.name} retires after ${c.history.filter(h => h.level === 'pro').length} pro seasons.`);
+  if (considerHof(c.world, c.player)) c.news.unshift('Elected to the Hall of Fame!');
+  else if (hofScore(c.player) > HOF_LINE * 0.6) c.news.unshift('Falls short of the Hall of Fame.');
 }
 
 export const contractLabel = (c: Career) => {
   const k = c.player.c;
-  return k ? `${F.money(k.amt)}/yr · ${k.yrs} yr${k.yrs === 1 ? '' : 's'} left · ${k.kind}` : 'No contract';
+  return k ? `${F.money(k.amt)}/yr · ${k.yrs} yr${k.yrs === 1 ? '' : 's'} left · ${k.kind}${k.ntc ? ' · no-trade' : ''}` : 'No contract';
 };
 export { payroll };
 
@@ -373,22 +464,24 @@ export function careerTotals(c: Career, level?: Level) {
 export { standings, team };
 
 const KEY = 'bcg-career-v2';
-export function saveCareer(c: Career) {
-  try {
-    // league rosters point at world players: store ids only
-    const lg = { ...c.league, teams: c.league.teams.map(t => ({ ...t, players: t.players.map(p => p.id) })) };
-    localStorage.setItem(KEY, JSON.stringify({ ...c, player: undefined, league: lg }));
-  } catch (e) { console.warn('save failed', e); }
+/** League rosters point at world players: store ids only. */
+export function serializeCareer(c: Career) {
+  const lg = { ...c.league, teams: c.league.teams.map(t => ({ ...t, players: t.players.map(p => p.id) })) };
+  return JSON.stringify({ ...c, player: undefined, league: lg });
 }
-export function loadCareer(): Career | null {
+export function parseCareer(s: string): Career | null {
   try {
-    const s = localStorage.getItem(KEY);
-    if (!s) return null;
     const c: Career = JSON.parse(s);
-    if (c.v !== 2) return null;
+    if (c.v !== 2 || !c.world?.players?.me) return null;
     c.player = c.world.players.me;
     for (const t of c.league.teams) t.players = (t.players as unknown as string[]).map(id => c.world.players[id]).filter(Boolean);
     return c;
   } catch { return null; }
+}
+export function saveCareer(c: Career) {
+  try { localStorage.setItem(KEY, serializeCareer(c)); } catch (e) { console.warn('save failed', e); }
+}
+export function loadCareer(): Career | null {
+  try { const s = localStorage.getItem(KEY); return s ? parseCareer(s) : null; } catch { return null; }
 }
 export function clearCareer() { try { localStorage.removeItem(KEY); } catch { /* ignore */ } }

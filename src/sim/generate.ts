@@ -14,6 +14,7 @@ const HEIGHT: Record<Pos, number> = { PG: 74, SG: 77, SF: 79, PF: 81, C: 83 };
 export const LEVEL_BASE: Record<Level, number> = { hs: 42, college: 56, pro: 80 };
 
 const FIRST = ['Marcus','Devin','Jalen','Tyler','Andre','Chris','Isaiah','Malik','Jordan','Darius','Evan','Cole','Trey','Nate','Owen','Miles','Xavier','Caleb','Rashad','Luka','Theo','Kofi','Mateo','Dante','Brandon','Seth','Quinn','Elijah','Reggie','Victor'];
+export const personName = (rng: Rng) => `${rng.pick(FIRST)} ${rng.pick(LAST)}`;
 const LAST = ['Hale','Brooks','Carter','Okafor','Reyes','Whitman','Banks','Delgado','Monroe','Ferris','Vance','Holt','Pryor','Lindqvist','Abara','Kessler','Dunn','Mercer','Tate','Royce','Obi','Sandoval','Price','Gaines','Mbeki','Corwin','Ashby','Lowe','Fontaine','Rhodes'];
 const CITIES = ['Harbor City','Red Rock','Port Ellis','Northgate','Silver Falls','Kingsbridge','Eastvale','Ironwood','Bay Ridge','Cedar Point','Westmoor','Granite Bay',
   'Lakeshore','Summit Hill','Brookhaven','Pine Hollow','Stonebridge','Fairhaven','Copper Ridge','Maple Grove','Riverton','Ashford','Clearwater Bay','Highland Park',

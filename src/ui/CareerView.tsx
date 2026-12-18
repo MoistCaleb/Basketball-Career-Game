@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  afterDay, careerTotals, chooseCollege, contractLabel, enterDraft, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, signOffer, signTwoWay, simOtherLeagues, stageLabel, type Career,
+  afterDay, startBackgroundSim, careerTotals, chooseCollege, contractLabel, enterDraft, extensionOffer, ntcEligible, requestTrade, signExtension, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, signOffer, signTwoWay, simOtherLeagues, stageLabel, type Career,
 } from '../career/career';
 import { money } from '../world/finance';
 import { WorldView } from './WorldView';
@@ -11,6 +11,8 @@ import { PlayerCard } from './PlayerCard';
 export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   const [, setV] = useState(0);
   const [prog, setProg] = useState<number | null>(null);
+  const [ntc, setNtc] = useState(false);
+  useEffect(() => { if (c.step === 'season') startBackgroundSim(c); }, [c, c.season, c.step]);
   const act = (f: (c: Career) => void) => { f(c); saveCareer(c); setV(v => v + 1); };
   const endSeason = async () => {
     setProg(0);
@@ -66,14 +68,22 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   );
   else if (c.step === 'proChoice') panel = (
     <div className="card col endp"><h3>Offseason</h3><p className="dim">Age {c.player.age} · OVR {ovr(c.player)} · {contractLabel(c)}</p>
-      <div className="actions"><button className="primary" onClick={() => act(nextProSeason)}>Next season</button>{c.player.age >= 30 && <button onClick={() => act(retire)}>Retire</button>}</div></div>
+      {(() => { const e = extensionOffer(c); return e && (
+        <div className="card col ext"><b>Extension offer from the {t.name}</b><small className="dim">{e.yrs} more years at {money(ntc ? e.amt * 0.95 : e.amt)}/yr, starting now. Or play out your last year and test free agency.</small>
+          {ntcEligible(c) && <label className="chk"><input type="checkbox" checked={ntc} onChange={x => setNtc(x.target.checked)} /> Include a no-trade clause (5% less)</label>}
+          <button onClick={() => act(x => signExtension(x, ntc))}>Sign extension</button></div>
+      ); })()}
+      <div className="actions"><button className="primary" onClick={() => act(nextProSeason)}>Next season</button>
+        {c.player.c?.kind !== 'two-way' && <button onClick={() => act(x => requestTrade(x, !x.tradeReq))}>{c.tradeReq ? 'Withdraw trade request' : 'Request a trade'}</button>}
+        {c.player.age >= 30 && <button onClick={() => act(retire)}>Retire</button>}</div></div>
   );
   else if (c.step === 'freeAgent') panel = (
     <div className="card col endp"><h3>Free agency</h3><p className="dim">Your contract is up. OVR {ovr(c.player)} · Age {c.player.age} · Cap {money(c.world.cba.cap)}</p>
+      {ntcEligible(c) && <label className="chk"><input type="checkbox" checked={ntc} onChange={x => setNtc(x.target.checked)} /> Ask for a no-trade clause (5% less money)</label>}
       {c.faOffers!.map(o => (
-        <button key={o.team} className="grow pickrow" onClick={() => act(x => signOffer(x, o.team))}>
+        <button key={o.team} className="grow pickrow" onClick={() => act(x => signOffer(x, o.team, ntc && ntcEligible(x)))}>
           <span className="dot" style={{ background: o.color }} /><div className="gteams"><b>{o.name}{o.team === c.player.team ? ' (current)' : ''}</b><small>{o.yrs} yr{o.yrs > 1 ? 's' : ''} · {o.kind === 'mle' ? 'mid-level exception' : o.kind} · Projected role: {o.role}</small></div>
-          <b>{money(o.amt)}</b>
+          <b>{money(ntc && ntcEligible(c) ? o.amt * 0.95 : o.amt)}</b>
         </button>
       ))}</div>
   );

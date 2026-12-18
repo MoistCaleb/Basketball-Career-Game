@@ -1,4 +1,6 @@
-import { careerTotals, gamesPerWeek, scoutGrade, type Career } from '../career/career';
+import { careerTotals, contractLabel, gamesPerWeek, requestTrade, scoutGrade, type Career } from '../career/career';
+import { HONOR } from '../world/awards';
+import { coachStyle } from '../world/world';
 import { curveHint, FOCUS_LABEL, injuryGames, INTENSITY, practiceShare, SCHOOL, type Focus, type Intensity, type School } from '../career/dev';
 import { GROUPS } from '../career/career';
 import { ovr } from '../sim/generate';
@@ -41,6 +43,28 @@ export function PlayerCard({ c, onChange }: { c: Career; onChange: () => void })
           <div key={k as string}><small>{k}</small><b>{v}</b></div>
         ))}
       </div>
+      {c.step !== 'retired' && (() => {
+        const m = Math.round(c.morale ?? 60), tr = Math.round(c.trust ?? 50);
+        const wt = c.world.teams[c.level].find(x => x.id === c.player.team);
+        const meter = (label: string, v: number) => (
+          <div className="bar"><span>{label}</span><i><em style={{ width: `${v}%`, background: tone(v + 15) }} /></i><b>{v}</b><small className="dim" /></div>
+        );
+        return (
+          <div className="card col">
+            {meter('Morale', m)}
+            {meter('Coach trust', tr)}
+            <small className="dim">{m < 35 ? 'Unhappy with your role.' : m > 75 ? 'Loving it here.' : 'Content.'} {tr >= 70 ? 'The coach leans on you late in games.' : tr < 35 ? 'The coach has you on a short leash.' : 'Earn more trust with efficient production.'}</small>
+            {wt?.coach && <small className="dim">Coach {wt.coach.name} · {coachStyle(wt.coach)}{wt.mode ? ` · Team is ${wt.mode === 'contend' ? 'contending' : wt.mode === 'rebuild' ? 'rebuilding' : 'in the middle'}` : ''}</small>}
+            {c.level === 'pro' && <small className="dim">Contract: {contractLabel(c)}</small>}
+            {c.level === 'pro' && c.player.c?.kind !== 'two-way' && (
+              <button className={c.tradeReq ? 'on sm' : 'sm'} onClick={() => { requestTrade(c, !c.tradeReq); onChange(); }}>{c.tradeReq ? 'Trade requested · withdraw' : 'Request a trade'}</button>
+            )}
+          </div>
+        );
+      })()}
+      {(p.aw?.length ?? 0) > 0 && (
+        <div className="chips picks">{Object.entries((p.aw ?? []).reduce<Record<string, number>>((a, [, k]) => ((a[k] = (a[k] ?? 0) + 1), a), {})).map(([k, n]) => <span key={k} className="via">{n > 1 ? `${n}× ` : ''}{HONOR[k]}</span>)}</div>
+      )}
       {d.injury && <div className="inj">Injured: {d.injury.name} · out about {injuryGames(d.injury, gamesPerWeek(c.level))} more game{injuryGames(d.injury, gamesPerWeek(c.level)) === 1 ? '' : 's'}</div>}
       {c.step !== 'retired' && (
         <div className="train">

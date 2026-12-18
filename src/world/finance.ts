@@ -6,7 +6,7 @@ export interface Cba {
   maxPct: [number, number, number]; minBase: number; rookieTop: number; mlePct: number;
   hist: { y: number; cap: number; note?: string }[];
 }
-export interface Contract { amt: number; yrs: number; kind: 'rookie' | 'std' | 'max' | 'min' | 'two-way' | 'mle' }
+export interface Contract { amt: number; yrs: number; kind: 'rookie' | 'std' | 'max' | 'min' | 'two-way' | 'mle'; ntc?: boolean }
 
 export const initCba = (year: number): Cba => ({
   start: year, len: 6, cap: 140e6, growth: 0.045, taxRatio: 1.21, maxPct: [0.25, 0.3, 0.35],

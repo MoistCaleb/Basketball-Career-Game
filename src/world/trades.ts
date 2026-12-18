@@ -20,8 +20,8 @@ export interface Pick { y: number; r: 1 | 2; orig: string; own: string }
 
 /** Every team holds its own picks four drafts out. */
 export function ensurePicks(w: World) {
-  w.picks ??= [];
-  for (let y = w.year; y <= w.year + 3; y++) for (const t of w.teams.pro) for (const r of [1, 2] as const)
+  w.picks = (w.picks ?? []).filter(p => p.y > (w.drafted ?? 0));
+  for (let y = Math.max(w.year, (w.drafted ?? 0) + 1); y <= w.year + 3; y++) for (const t of w.teams.pro) for (const r of [1, 2] as const)
     if (!w.picks.some(p => p.y === y && p.r === r && p.orig === t.id)) w.picks.push({ y, r, orig: t.id, own: t.id });
 }
 export const pickLabel = (w: World, p: Pick) => `Y${p.y} ${p.r === 1 ? '1st' : '2nd'}${p.orig !== p.own ? ` (via ${w.teams.pro.find(t => t.id === p.orig)?.abbr})` : ''}`;
@@ -47,7 +47,9 @@ export function pickWorth(w: World, p: Pick, mode: Mode) {
 
 export function teamModes(w: World): Map<string, Mode> {
   const r = w.teams.pro.map(t => ({ t, r: teamRating(w, t) })).sort((a, b) => b.r - a.r);
-  return new Map(r.map((x, i) => [x.t.id, i < 10 ? 'contend' : i >= 20 ? 'rebuild' : 'middle']));
+  const m = new Map(r.map((x, i) => [x.t.id, (i < 10 ? 'contend' : i >= 20 ? 'rebuild' : 'middle') as Mode]));
+  for (const t of w.teams.pro) t.mode = m.get(t.id);
+  return m;
 }
 
 /** How much a team in a given mode wants a player, net of his contract. */
@@ -105,7 +107,7 @@ export function tradeWindow(w: World, rng: Rng, o: TradeOpts = {}): Trade[] {
   const moved = new Set<string>();
   const news: string[] = [];
   const pro = w.teams.pro;
-  const tradable = (p: WPlayer) => !moved.has(p.id) && p.c?.kind !== 'two-way' && !(o.noTradeMe && p.id === me) && !(p.dr && p.dr[0] === w.year && p.yos === 0 && !o.deadline);
+  const tradable = (p: WPlayer) => !moved.has(p.id) && p.c?.kind !== 'two-way' && !p.c?.ntc && !(o.noTradeMe && p.id === me) && !(p.dr && p.dr[0] === w.year && p.yos === 0 && !o.deadline);
   ensurePicks(w);
   rankCache = null;
   const name = (as: Asset[]) => as.map(a => (isPick(a) ? pickLabel(w, a) : `${a.name} (${ovr(a)} OVR, age ${a.age})`)).join(' and ');
@@ -160,4 +162,42 @@ export function tradeWindow(w: World, rng: Rng, o: TradeOpts = {}): Trade[] {
   (w.trades ??= []).push(...done);
   if (w.trades.length > 200) w.trades.splice(0, w.trades.length - 200);
   return done;
+}
+
+/** The user asked out: find the team that wants him most; his team takes a modest return. */
+export function forceTrade(w: World, rng: Rng, id: string, lg?: League): WTeam | null {
+  const p = w.players[id];
+  const A = w.teams.pro.find(t => t.id === p?.team);
+  if (!p || !A) return null;
+  ensurePicks(w); rankCache = null;
+  const modes = teamModes(w);
+  const ma = modes.get(A.id)!;
+  let best: { B: WTeam; pack: Asset[]; score: number } | null = null;
+  for (const B of w.teams.pro) {
+    if (B === A) continue;
+    const mb = modes.get(B.id)!;
+    const tb = worth(w, p, mb), ta = worth(w, p, ma);
+    const bs: Asset[] = [...playersOf(w, B).filter(x => x.c?.kind !== 'two-way' && !x.c?.ntc && x.id !== id), ...w.picks!.filter(x => x.own === B.id && x.y > w.year - (lg ? 1 : 0))];
+    for (let i = 0; i < bs.length; i++) for (let j = i; j < bs.length; j++) {
+      const pack = i === j ? [bs[i]] : [bs[i], bs[j]];
+      const va = pack.reduce((a, x) => a + (isPick(x) ? pickWorth(w, x, ma) : worth(w, x, ma)), 0);
+      const vb = pack.reduce((a, x) => a + (isPick(x) ? pickWorth(w, x, mb) : worth(w, x, mb)), 0);
+      if (tb - vb < 0 || va < ta * 0.5) continue; // the buyer must win; the seller takes at least half value
+      const ps = pack.filter((x): x is WPlayer => !isPick(x));
+      if (!capOk(w, A, [p], ps) || !capOk(w, B, ps, [p])) continue;
+      const score = va + (tb - vb) * 0.5 + rng.range(0, 5);
+      if (!best || score > best.score) best = { B, pack, score };
+    }
+  }
+  if (!best) return null;
+  const { B, pack } = best;
+  move(w, p, B);
+  for (const a of pack) { if (isPick(a)) a.own = A.id; else move(w, a, A); }
+  const name = (as: Asset[]) => as.map(a => (isPick(a) ? pickLabel(w, a) : `${a.name} (${ovr(a)} OVR, age ${a.age})`)).join(' and ');
+  w.log.unshift([w.year, `Trade: ${B.name} get ${name([p])} from ${A.name} for ${name(pack)}.`]);
+  const news: string[] = [];
+  fixRoster(w, A, id, news); fixRoster(w, B, id, news);
+  if (lg) for (const wt of [A, B]) { const lt = lg.teams.find(x => x.id === wt.id); if (lt) lt.players = depth(w, wt); }
+  (w.trades ??= []).push({ y: w.year, a: A.id, b: B.id, aGets: [], bGets: [id] });
+  return B;
 }

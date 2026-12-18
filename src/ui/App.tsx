@@ -8,7 +8,7 @@ import { BoxScore } from './BoxScore';
 import { LeagueView } from './LeagueView';
 import { CareerView } from './CareerView';
 import { CreatePlayer } from './CreatePlayer';
-import { clearCareer, loadCareer, saveCareer, type Career } from '../career/career';
+import { clearCareer, loadCareer, parseCareer, saveCareer, serializeCareer, type Career } from '../career/career';
 import { Viewer } from './Viewer';
 
 const LEVELS: Level[] = ['hs', 'college', 'pro'];
@@ -23,6 +23,7 @@ export default function App() {
   const [career, setCareer] = useState<Career | null>(() => loadCareer());
   const [screen, setScreen] = useState<'menu' | 'league' | 'lab' | 'create' | 'career'>(() => (loadCareer() ? 'career' : 'menu'));
   const [confirm, setConfirm] = useState<Level | null>(null);
+  const [msg, setMsg] = useState('');
   if (screen === 'league' && lg) return <LeagueView key={lg.seed} lg={lg} onMenu={() => setScreen('menu')} />;
   if (screen === 'lab') return <SimLab onBack={() => setScreen('menu')} />;
   if (screen === 'career' && career) return <CareerView key={career.seed} c={career} onMenu={() => setScreen('menu')} />;
@@ -45,6 +46,18 @@ export default function App() {
           <b>{LEVEL_NAME[l]}</b><small>{confirm === l ? 'Tap again to replace your current league' : FORMAT[l]}</small>
         </button>
       ))}
+      <h2>Backup</h2>
+      <div className="actions">
+        {career && <button onClick={() => exportSave(career, setMsg)}>Export career</button>}
+        <label className="filebtn">Import career<input type="file" accept=".json,application/json,text/plain" onChange={async e => {
+          const f = e.target.files?.[0]; e.target.value = '';
+          if (!f) return;
+          const c = parseCareer(await f.text());
+          if (!c) { setMsg('That file is not a career save.'); return; }
+          saveCareer(c); setCareer(c); setMsg(`Imported ${c.player.name}.`);
+        }} /></label>
+      </div>
+      {msg && <p className="dim">{msg}</p>}
       <div className="actions">
         <button className="ghost" onClick={() => setScreen('lab')}>Sim Lab</button>
         {lg && <button className="ghost" onClick={() => { clearSave(); setLg(null); }}>Delete league</button>}
@@ -52,6 +65,24 @@ export default function App() {
       </div>
     </main>
   );
+}
+
+/** Share sheet on phones (Save to Files), a download elsewhere, the clipboard as a last resort. */
+async function exportSave(c: Career, say: (s: string) => void) {
+  const data = serializeCareer(c);
+  const name = `${c.player.name.replace(/\W+/g, '-').toLowerCase()}-y${c.world.year}.json`;
+  const file = new File([data], name, { type: 'application/json' });
+  try {
+    if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: name }); say('Save exported.'); return; }
+  } catch (e) { if ((e as Error).name === 'AbortError') return; }
+  try {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    say(`Downloaded ${name} (${Math.round(data.length / 1024)} KB).`);
+  } catch {
+    try { await navigator.clipboard.writeText(data); say('Save copied to the clipboard.'); } catch { say('Export is blocked here.'); }
+  }
 }
 
 const avg = (t: Team) => Math.round(t.players.slice(0, 8).reduce((a, p) => a + ovr(p), 0) / 8);

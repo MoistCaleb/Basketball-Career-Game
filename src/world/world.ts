@@ -1,9 +1,10 @@
 import { agingDecline, annualRate, type Curve } from '../career/dev';
-import { makeLeague, rating, standings, type League } from '../league/league';
-import { genPlayer, genTeam, ovr } from '../sim/generate';
+import { makeLeague, rating, seasonResult, standings, type League } from '../league/league';
+import { genPlayer, genTeam, ovr, personName } from '../sim/generate';
 import { Rng } from '../sim/rng';
 import { POSITIONS, type Level, type Player, type Pos, type RatingKey, type Team } from '../sim/types';
 import * as F from './finance';
+import { allStar, considerHof, seasonAwards, type Honor, type Records, type SeasonAwards } from './awards';
 import { ensurePicks, tradeWindow, type Pick, type Trade } from './trades';
 
 /**
@@ -15,20 +16,28 @@ import { ensurePicks, tradeWindow, type Pick, type Trade } from './trades';
 
 /** Season row: [year, level 0/1/2, team abbr, gp, min, pts, reb, ast, stl, blk, fgm, fga, tpm, tpa, ftm, fta, ovr] (totals). */
 export type Row = [number, number, string, number, number, number, number, number, number, number, number, number, number, number, number, number, number];
+export { allStar };
 export const LV: Level[] = ['hs', 'college', 'pro'];
 
 export interface WPlayer extends Player {
   pot: number; curve: Curve; peak: number;
   lv: Level | null; team: string | null; c?: F.Contract;
   h: Row[]; yos: number; cy: number; dr?: [number, number | null]; ret?: number;
+  aw?: Honor[]; hof?: number;
 }
-export interface WTeam { id: string; name: string; abbr: string; color: string; lv: Level; roster: string[]; spend: number }
+export interface WTeam { id: string; name: string; abbr: string; color: string; lv: Level; roster: string[]; spend: number; hist?: [number, number, number, string][];
+  mode?: 'contend' | 'middle' | 'rebuild'; coach?: Coach }
+/** Head coach: style sliders from -1 to 1. */
+export interface Coach { name: string; age: number; pace: number; three: number; youth: number; since: number; w: number; l: number; titles: number }
 export interface World {
   v: 2; seed: number; year: number; nextId: number;
   players: Record<string, WPlayer>; teams: Record<Level, WTeam[]>;
   cba: F.Cba; fa: string[]; log: [number, string][];
   last: Partial<Record<Level, string[]>>; champs: [number, Level, string][];
   trades?: Trade[]; picks?: Pick[];
+  /** year of the last trade deadline run */ dl?: number; drafted?: number;
+  awards?: SeasonAwards[]; hof?: string[]; records?: Partial<Record<Level, Records>>;
+  allStar?: { y: number; score: [number, number]; names: [string, string]; mvp: string; pts: number; ids: string[][] }[];
 }
 
 export const ROSTER: Record<Level, number> = { hs: 12, college: 13, pro: 14 };
@@ -49,6 +58,19 @@ const freeNum = (w: World, t: WTeam, want: number) => {
   return want;
 };
 
+export function genCoach(rng: Rng, year: number): Coach {
+  const s = () => Math.round(Math.max(-1, Math.min(1, rng.normal(0, 0.45))) * 100) / 100;
+  return { name: personName(rng), age: rng.int(36, 64), pace: s(), three: s(), youth: s(), since: year, w: 0, l: 0, titles: 0 };
+}
+export const coachStyle = (c?: Coach) => {
+  if (!c) return '';
+  const t: string[] = [];
+  if (c.pace > 0.35) t.push('Up-tempo'); else if (c.pace < -0.35) t.push('Slow, half-court');
+  if (c.three > 0.35) t.push('Lets it fly from three'); else if (c.three < -0.35) t.push('Attacks the paint');
+  if (c.youth > 0.35) t.push('Plays the kids'); else if (c.youth < -0.35) t.push('Trusts veterans');
+  return t.join(' · ') || 'Balanced';
+};
+
 /** A new prospect of a given age and level, with a talent ceiling. */
 function newProspect(w: World, rng: Rng, lv: Level, age: number, quality: number, team: string | null, potMean: number): WPlayer {
   const pos = rng.pick(POSITIONS);
@@ -67,7 +89,7 @@ export function genWorld(seed: number): World {
     const used = new Set<string>();
     for (let i = 0; i < n; i++) {
       const t = genTeam(rng, lv, lv === 'pro' ? rng.int(-4, 4) : rng.int(-10, 8), i, used);
-      const wt: WTeam = { id: `${lv}${i}`, name: t.name, abbr: t.abbr, color: t.color, lv, roster: [], spend: rng.range(0.9, 1.18) };
+      const wt: WTeam = { id: `${lv}${i}`, name: t.name, abbr: t.abbr, color: t.color, lv, roster: [], spend: rng.range(0.9, 1.18), coach: genCoach(rng, 1) };
       const players = t.players.slice(0, ROSTER[lv]);
       while (players.length < ROSTER[lv]) players.push(genPlayer(rng, lv, rng.pick(POSITIONS), -6, rng.int(0, 55)));
       // older players are the better ones in school ball
@@ -101,17 +123,21 @@ export const teamRating = (w: World, t: WTeam) => rating({ id: t.id, name: t.nam
 
 /** Depth chart: best player at each position starts, bench by OVR. */
 /** Minutes priority: coaches play young prospects, lottery picks most of all. */
-export function devBonus(p: WPlayer) {
-  let b = p.age <= 23 ? Math.max(0, p.pot - ovr(p)) * 0.15 : 0;
+export function devBonus(p: WPlayer, youth = 1) {
+  let b = p.age <= 23 ? Math.max(0, p.pot - ovr(p)) * 0.15 * youth : 0;
   const pick = p.dr?.[1];
-  if (p.lv === 'pro' && pick && p.yos < 3) b += Math.max(0, (pick <= 5 ? 13 : pick <= 14 ? 11 : pick <= 30 ? 7 : 0) - p.yos * 3);
+  // every coach plays a lottery pick; youth-minded ones even more
+  if (p.lv === 'pro' && pick && p.yos < 3) b += Math.max(0, (pick <= 5 ? 13 : pick <= 14 ? 11 : pick <= 30 ? 7 : 0) - p.yos * 3) * Math.max(0.85, youth);
   return Math.round(b * 10) / 10;
 }
+/** How much a team leans on young players: coach style plus where the team is headed. */
+export const teamYouth = (t?: WTeam) => Math.max(0.2, 1 + 0.6 * (t?.coach?.youth ?? 0) + (t?.mode === 'rebuild' ? 0.4 : t?.mode === 'contend' ? -0.3 : 0));
 
 /** Depth chart: best player at each position starts, bench by value. */
 export function depth(w: World, t: WTeam): Player[] {
   const ps = playersOf(w, t);
-  for (const p of ps) p.mb = t.lv === 'pro' ? devBonus(p) : 0;
+  const youth = teamYouth(t);
+  for (const p of ps) p.mb = t.lv === 'pro' ? devBonus(p, youth) : 0;
   const val = (p: WPlayer) => ovr(p) + (p.mb ?? 0) * 0.5;
   ps.sort((a, b) => val(b) - val(a));
   const starters: Player[] = [];
@@ -125,7 +151,8 @@ export function depth(w: World, t: WTeam): Player[] {
 
 /** A schedule for this year's season at one level, using the remembered rosters. */
 export function leagueFor(w: World, lv: Level, seed: number): League {
-  const teams: Team[] = w.teams[lv].map(t => ({ id: t.id, name: t.name, abbr: t.abbr, color: t.color, players: depth(w, t) }));
+  for (const t of w.teams[lv]) for (const id of t.roster) if (id !== 'me' && w.players[id]) w.players[id].inj = 0;
+  const teams: Team[] = w.teams[lv].map(t => ({ id: t.id, name: t.name, abbr: t.abbr, color: t.color, players: depth(w, t), style: t.coach && { pace: t.coach.pace, three: t.coach.three } }));
   return makeLeague(lv, seed, teams, undefined, w.year);
 }
 
@@ -139,6 +166,16 @@ export function recordSeason(w: World, lg: League) {
     p.h.push(s ? [w.year, lvi, t.abbr, s.gp, r1(s.min), s.pts, s.reb, s.ast, s.stl, s.blk, s.fgm, s.fga, s.tpm, s.tpa, s.ftm, s.fta, ovr(p)] : [w.year, lvi, t.abbr, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ovr(p)]);
   }
   w.last[lg.level] = standings(lg);
+  for (const t of lg.teams) {
+    const wt = w.teams[lg.level].find(x => x.id === t.id), r = lg.rec[t.id];
+    if (wt && r) {
+      (wt.hist ??= []).push([w.year, r.w, r.l, seasonResult(lg, t.id)]); if (wt.hist.length > 40) wt.hist.shift();
+      wt.coach ??= genCoach(new Rng(w.seed ^ w.year), w.year);
+      wt.coach.w += r.w; wt.coach.l += r.l; if (lg.champ === t.id) wt.coach.titles++;
+    }
+  }
+  const news = seasonAwards(w, lg);
+  if (lg.level === 'pro') w.log.unshift([w.year, news[0]]);
   if (lg.champ) {
     const t = lg.teams.find(x => x.id === lg.champ)!;
     w.champs.push([w.year, lg.level, t.name]);
@@ -204,6 +241,7 @@ export function offseason(w: World, rng: Rng, o: OffseasonOpts = {}): OffseasonR
     if (p.age >= 38 || (p.age >= 34 && o2 < 80) || (p.age >= 29 && o2 < 74) || (!p.team && p.age >= 31 && o2 < 77)) {
       remove(w, p.id); p.ret = w.year; p.lv = null; delete p.c;
       if (p.yos >= 8) log(`${p.name} retires after ${p.yos} seasons.`);
+      considerHof(w, p);
     }
   }
 
@@ -237,6 +275,7 @@ export function offseason(w: World, rng: Rng, o: OffseasonOpts = {}): OffseasonR
     const via = own !== orig ? ` (via ${proTeams.find(x => x.id === orig)!.name})` : '';
     if (pick <= 5 || (via && pick <= 30)) log(`Pick ${pick}: ${t.name}${via} select ${p.name} (${p.pos}, ${p.age}).`);
   }
+  w.drafted = w.year;
   w.picks = (w.picks ?? []).filter(x => x.y > w.year);
   for (const { p } of board) {
     if (p.id === me) { p.dr = [w.year, null]; continue; }
@@ -245,8 +284,21 @@ export function offseason(w: World, rng: Rng, o: OffseasonOpts = {}): OffseasonR
 
   // free agency
   freeAgency(w, rng, me, log);
+  // coaching carousel: losing gets you fired, old coaches retire
+  for (const lv of ['pro', 'college'] as Level[]) for (const t of w.teams[lv]) {
+    const c = t.coach ??= genCoach(rng, w.year);
+    c.age++;
+    const last = t.hist?.at(-1), pct = last ? last[1] / Math.max(1, last[1] + last[2]) : 0.5;
+    const tenure = w.year - c.since;
+    const fire = (pct < 0.3 && tenure >= 1 && rng.chance(0.55)) || (pct < 0.42 && tenure >= 3 && rng.chance(0.3));
+    if (fire || c.age >= 70 || rng.chance(0.02)) {
+      t.coach = genCoach(rng, w.year + 1);
+      if (lv === 'pro') log(`${t.name} ${fire ? 'fire' : 'part ways with'} coach ${c.name} (${c.w}-${c.l}${c.titles ? `, ${c.titles} title${c.titles > 1 ? 's' : ''}` : ''}) and hire ${t.coach.name}.`);
+    }
+  }
   // summer trades
   const trades = tradeWindow(w, rng, { me, max: 7 });
+  fillRosters(w, rng, me);
   if (trades.length) news.push(`${trades.length} trade${trades.length > 1 ? 's' : ''} this summer.`);
 
   // college recruiting: best grads to best programs, the rest of the spots go to unknowns
@@ -271,7 +323,7 @@ export function offseason(w: World, rng: Rng, o: OffseasonOpts = {}): OffseasonR
     if (!p || id === me) continue;
     if (ovr(p) < 66 || (p.age >= 25 && ovr(p) < 72) || (p.age >= 31 && ovr(p) < 77) || p.age >= 36) { remove(w, id); p.ret = w.year; p.lv = null; }
   }
-  for (const p of Object.values(w.players)) if (p.ret && p.yos < 6 && p.id !== me) delete w.players[p.id];
+  for (const p of Object.values(w.players)) if (p.ret && p.yos < 6 && !p.hof && p.id !== me) delete w.players[p.id];
   // forget players who left the game without a pro career
   for (const p of Object.values(w.players)) if (!p.team && !w.fa.includes(p.id) && !p.ret && p.id !== me && p.lv !== 'pro') del(w, p.id);
 
@@ -318,7 +370,12 @@ export function freeAgency(w: World, rng: Rng, me: string, log: (s: string) => v
       remove(w, cut.id); delete cut.c; w.fa.push(cut.id);
     }
   }
-  // every team needs a full roster
+  fillRosters(w, rng, me);
+}
+
+/** Every pro team needs at least 13: best free agent, or a journeyman off the street. */
+export function fillRosters(w: World, rng: Rng, me: string) {
+  const cba = w.cba;
   for (const t of w.teams.pro) {
     while (t.roster.length < 13) {
       const id = w.fa.filter(x => x !== me).sort((a, b) => ovr(w.players[b]) - ovr(w.players[a]))[0];

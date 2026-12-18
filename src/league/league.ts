@@ -17,7 +17,12 @@ export interface League {
   days: Game[][]; day: number; phase: Phase;
   rec: Record<string, Rec>; stats: Record<string, Totals>;
   brackets: Bracket[]; champ?: string;
+  /** single-game highs this season: stat -> [value, player id, name, team abbr] */
+  best?: Record<string, [number, string, string, string]>;
+  /** injuries this season: [day, player id, games] */
+  inj?: [number, string, number][];
 }
+export const GAME_STATS = ['pts', 'reb', 'ast', 'stl', 'blk', 'tpm'] as const;
 
 export const POSITIONS_ORDER = POSITIONS;
 export const LEVEL_NAME: Record<Level, string> = { hs: 'High School', college: 'College', pro: 'Pro' };
@@ -138,6 +143,8 @@ export function simGame(lg: League, g: Game): GameResult {
 /** Record a finished game (regular season or playoff). */
 export function record(lg: League, item: { game: Game; series?: Series }, res: GameResult) {
   const g = item.game;
+  bests(lg, res);
+  injuries(lg, g, res);
   g.score = res.score; g.ot = res.events[res.events.length - 1].period > res.config.periods;
   const homeWon = res.score[0] > res.score[1];
   if (item.series) {
@@ -160,6 +167,44 @@ export function record(lg: League, item: { game: Game; series?: Series }, res: G
     t.gp++; t.min += s.min; t.pts += s.pts; t.reb += s.oreb + s.dreb; t.ast += s.ast; t.stl += s.stl; t.blk += s.blk; t.tov += s.tov;
     t.fgm += s.fgm; t.fga += s.fga; t.tpm += s.tpm; t.tpa += s.tpa; t.ftm += s.ftm; t.fta += s.fta;
   }
+}
+
+function bests(lg: League, res: GameResult) {
+  lg.best ??= {};
+  for (const [pid, s] of Object.entries(res.box)) {
+    if (!s.min) continue;
+    const t = res.teams.find(x => x.players.some(p => p.id === pid));
+    const name = t?.players.find(p => p.id === pid)?.name ?? '';
+    const v: Record<string, number> = { pts: s.pts, reb: s.oreb + s.dreb, ast: s.ast, stl: s.stl, blk: s.blk, tpm: s.tpm };
+    for (const k of GAME_STATS) if (!lg.best[k] || v[k] > lg.best[k][0]) lg.best[k] = [v[k], pid, name, t?.abbr ?? ''];
+  }
+}
+
+/** Anyone who plays can get hurt; injured players heal one game at a time. The user's injuries come from the career system. */
+function injuries(lg: League, g: Game, res: GameResult) {
+  const rng = new Rng((g.seed ^ 0x9e3779b9) >>> 0);
+  for (const id of [g.home, g.away]) for (const p of team(lg, id).players) {
+    if (p.id === 'me') continue;
+    if (p.inj) { p.inj--; continue; }
+    const min = res.box[p.id]?.min ?? 0;
+    if (min && rng.chance(0.011 * (min / 30))) {
+      const roll = rng.next();
+      p.inj = roll < 0.6 ? rng.int(1, 3) : roll < 0.9 ? rng.int(4, 14) : rng.int(15, 50);
+      (lg.inj ??= []).push([lg.day, p.id, p.inj]);
+    }
+  }
+}
+
+/** How a team's season ended. */
+export function seasonResult(lg: League, teamId: string): string {
+  if (lg.champ === teamId) return 'Champion';
+  for (const b of [...lg.brackets].reverse()) {
+    for (let r = b.rounds.length - 1; r >= 0; r--) {
+      const s = b.rounds[r].find(x => x.a === teamId || x.b === teamId);
+      if (s) return b.champ === teamId ? `Won ${b.name.toLowerCase()}` : `Lost in ${b.roundNames[r].toLowerCase()}${b.id.startsWith('ct') ? ' (conf.)' : ''}`;
+    }
+  }
+  return 'Missed postseason';
 }
 
 /** Play every remaining game today, then move the calendar forward. */

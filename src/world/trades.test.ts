@@ -21,7 +21,8 @@ test('teams trade in the summer and at the deadline', () => {
     const before = w.trades?.length ?? 0;
     offseason(w, rng);
     summer += (w.trades?.length ?? 0) - before;
-    expect(w.teams.pro.every(t => t.roster.length >= 13 && t.roster.length <= 15)).toBe(true);
+    const bad = w.teams.pro.filter(t => t.roster.length < 13 || t.roster.length > 15).map(t => `${t.id}:${t.roster.length}`);
+    expect(bad).toEqual([]);
   }
   console.log('summer', summer, 'deadline', deadline);
   const withPicks = w.log.filter(([, s]) => s.startsWith('Trade') && / Y\d+ (1st|2nd)/.test(s));

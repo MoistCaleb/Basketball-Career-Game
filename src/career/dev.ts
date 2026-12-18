@@ -78,7 +78,7 @@ function flush(p: Player, d: Dev) {
 }
 
 /** One day of the season. Returns news lines. */
-export function dailyGrowth(p: Player, d: Dev, s: Dev['last'] | undefined, gamesInSeason: number, teamPlayed: boolean, rng: Rng, gpw = 3.5, level: Level = 'pro'): string[] {
+export function dailyGrowth(p: Player, d: Dev, s: Dev['last'] | undefined, gamesInSeason: number, teamPlayed: boolean, rng: Rng, gpw = 3.5, level: Level = 'pro', mult = 1): string[] {
   const news: string[] = [];
   const cur = s ?? d.last;
   const played = cur.gp > d.last.gp;
@@ -91,7 +91,7 @@ export function dailyGrowth(p: Player, d: Dev, s: Dev['last'] | undefined, games
     d.injury.weeks -= 1 / gpw;
     if (d.injury.weeks <= 0) { news.push(`Back from injury (${d.injury.name}).`); d.injury = null; }
   }
-  const rate = annualRate(p.age, d.curve, d.peak) * d.ethic;
+  const rate = annualRate(p.age, d.curve, d.peak) * d.ethic * mult;
   const minMult = played ? 0.8 + 0.5 * Math.min(1, delta.min / 32) : d.injury ? 0.25 : 0.7;
   const prod: Partial<Record<RatingKey, number>> = {
     mid: delta.pts >= 15 ? 0.05 : 0, ins: delta.pts >= 15 ? 0.05 : 0, three: delta.tpm >= 3 ? 0.08 : 0,

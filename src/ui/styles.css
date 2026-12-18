@@ -183,3 +183,18 @@ button:disabled { opacity: .5; }
 .world .gteams b { margin-left: 0; }
 .picks span { padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px; color: var(--dim); }
 .picks span.via { border-color: var(--accent); color: var(--text); }
+
+.injtag, .hon { font-style: normal; font-size: 10px; font-weight: 700; margin-left: 6px; padding: 1px 5px; border-radius: 4px; vertical-align: 1px; }
+.injtag { background: rgba(255, 107, 107, .18); color: #ff8f8f; }
+.hon { background: rgba(255, 210, 63, .18); color: #ffd23f; }
+.champrow td { color: #ffd23f; }
+.awrow { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 14px; }
+.awrow > small:first-child { min-width: 120px; }
+button.linkbtn { background: none; border: 0; padding: 0; color: var(--text); text-decoration: underline dotted var(--dim); text-underline-offset: 3px; }
+.world > .seg button { padding: 8px 4px; font-size: 13px; }
+.filebtn { position: relative; display: inline-block; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; cursor: pointer; }
+.filebtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.chk { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.chk input { width: 18px; height: 18px; accent-color: var(--accent); }
+.ext { border-color: #7fd99a; }
+button.on { border-color: var(--accent); color: var(--accent); }

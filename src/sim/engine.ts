@@ -24,6 +24,7 @@ function available(t: Team): Team {
   const bench = t.players.slice(5).filter(p => !p.inj);
   const starters = t.players.slice(0, 5).map(p => {
     if (!p.inj) return p;
+    if (!bench.length) return p; // nobody left: he plays hurt
     const k = Math.max(0, bench.findIndex(b => b.pos === p.pos));
     return bench.splice(k, 1)[0];
   });
@@ -59,14 +60,20 @@ class Game {
   }
 
   emit(e: Omit<GameEvent, 't' | 'period' | 'score' | 'dir'>, t = this.t) {
-    this.events.push({ ...e, t: Math.min(t, this.periodEnd), period: this.period, dir: this.dir(this.offense ?? 0), score: [...this.score] as [number, number] });
+    const ev = e as GameEvent;
+    ev.t = Math.min(t, this.periodEnd); ev.period = this.period; ev.dir = this.dir(this.offense ?? 0); ev.score = [this.score[0], this.score[1]];
+    this.events.push(ev);
   }
   offense: Side | null = null;
 
+  pc(side: Side) { return this.pace * (1 - 0.1 * (this.teams[side].style?.pace ?? 0)); }
+  private ovCache = new Map<Player, number>();
+  ovc(p: Player) { let v = this.ovCache.get(p); if (v === undefined) { v = ovr(p); this.ovCache.set(p, v); } return v; }
   f(p: Player) { return 0.88 + 0.12 * (this.energy.get(p.id)! / 100); }
   get off() { return LEVEL_OFFSET[this.cfg.level]; }
   r(p: Player, k: RatingKey) { return (p.r[k] - this.off) * this.f(p); }
-  tag(p: Player) { return `#${p.num} ${p.name.split(' ')[1]}`; }
+  private tags = new Map<Player, string>();
+  tag(p: Player) { let t = this.tags.get(p); if (!t) { t = `#${p.num} ${p.name.split(' ')[1]}`; this.tags.set(p, t); } return t; }
 
   run(): GameResult {
     let poss: Side = this.rng.chance(0.5) ? 0 : 1;
@@ -110,10 +117,10 @@ class Game {
 
   tick(dt: number) {
     for (const side of [0, 1] as Side[]) {
-      const onIds = new Set(this.on[side].map(p => p.id));
+      const on = this.on[side];
       for (const p of this.teams[side].players) {
         const e = this.energy.get(p.id)!;
-        if (onIds.has(p.id)) {
+        if (on.includes(p)) {
           this.minutes.set(p.id, this.minutes.get(p.id)! + dt);
           this.energy.set(p.id, Math.max(0, e - dt * (0.115 - p.r.stam * 0.0004)));
         } else this.energy.set(p.id, Math.min(100, e + dt * 0.12));
@@ -129,7 +136,17 @@ class Game {
       const left = this.periodEnd - this.t, margin = Math.abs(this.score[0] - this.score[1]);
       const garbage = this.period >= this.cfg.periods && ((left < 360 && margin >= 15) || (left < 540 && margin >= 22));
       // in garbage time the coach empties the bench: whoever has played least goes in, starters sit
-      const value = (p: Player) => garbage ? (team.players.indexOf(p) < 5 ? -1e4 : 0) - this.minutes.get(p.id)! : (ovr(p) + (p.mb ?? 0)) * (0.3 + 0.7 * this.energy.get(p.id)! / 100);
+      const vals = new Map<Player, number>();
+      team.players.forEach((p, k) => vals.set(p, garbage ? (k < 5 ? -1e4 : 0) - this.minutes.get(p.id)! : (this.ovc(p) + (p.mb ?? 0)) * (0.3 + 0.7 * this.energy.get(p.id)! / 100)));
+      const value = (p: Player) => vals.get(p)!;
+      // fast path: nobody fouled out and no bench player clearly better than anyone on the floor
+      const on = this.on[side];
+      let benchMax = -Infinity, onMin = Infinity, fouledOut = false;
+      for (const p of team.players) {
+        if (on.includes(p)) { onMin = Math.min(onMin, vals.get(p)!); if (this.fouls.get(p.id)! >= this.cfg.foulLimit) fouledOut = true; }
+        else if (this.fouls.get(p.id)! < this.cfg.foulLimit) benchMax = Math.max(benchMax, vals.get(p)!);
+      }
+      if (!fouledOut && benchMax <= onMin + (garbage ? 60 : 2)) continue;
       for (let i = 0; i < 5; i++) {
         const cur = this.on[side][i];
         const out = this.fouls.get(cur.id)! >= this.cfg.foulLimit;
@@ -189,7 +206,7 @@ class Game {
         this.t = this.periodEnd - rng.range(0.1, Math.max(0.2, left() - 0.3));
         return this.shoot(off, holder, 'three', null, false, true);
       }
-      this.t += fast ? rng.range(2, 4) : rng.range(5, 8) * this.pace;
+      this.t += fast ? rng.range(2, 4) : rng.range(5, 8) * this.pc(off);
       const [x, y] = fast ? this.shotLoc(off, 'rim') : this.spot(off, slot);
       this.emit({ type: 'advance', team: off, p: holder.id, x, y, text: `${this.tag(holder)} brings it up` });
       if (fast) return this.shoot(off, holder, 'rim', null, true);
@@ -197,7 +214,7 @@ class Game {
 
     const nPass = start === 'oreb' ? rng.int(0, 2) : rng.weighted([0, 1, 2, 3, 4], n => [0.15, 0.3, 0.3, 0.17, 0.08][n]);
     for (let i = 0; i < nPass; i++) {
-      const dt = rng.range(2.2, 4.5) * this.pace;
+      const dt = rng.range(2.2, 4.5) * this.pc(off);
       if (left() < dt + 2 || sc() < dt + 3) break;
       const stealer = D[slot];
       const pTO = 0.028 + (this.r(stealer, 'stl') - this.r(holder, 'pass')) * 0.0004;
@@ -223,11 +240,12 @@ class Game {
       if (this.teamFouls[def] >= this.cfg.bonus) return this.freeThrows(off, holder, 2);
     }
     if (sc() < 0.6 && left() > full) { this.t = t0 + full; return this.turnover(off, holder, null, 'shot clock violation'); }
-    this.t += Math.min(rng.range(2, 4.5) * this.pace, Math.max(0.2, sc() - 0.4));
+    this.t += Math.min(rng.range(2, 4.5) * this.pc(off), Math.max(0.2, sc() - 0.4));
     if (this.t > this.periodEnd - 0.2) this.t = this.periodEnd - 0.2;
     const r = holder.r;
+    const th = 1 + 0.25 * (this.teams[off].style?.three ?? 0);
     const type = rng.weighted<ShotType>(['rim', 'mid', 'three'], k =>
-      k === 'rim' ? 0.36 * ((r.ins + r.spd * 0.3) / 65) ** 3 : k === 'mid' ? 0.18 * (r.mid / 50) ** 3 : 0.4 * (r.three / 50) ** 3);
+      k === 'rim' ? 0.36 * ((r.ins + r.spd * 0.3) / 65) ** 3 : k === 'mid' ? 0.18 * (r.mid / 50) ** 3 / th : 0.4 * (r.three / 50) ** 3 * th);
     return this.shoot(off, holder, type, passer, false);
   }
 

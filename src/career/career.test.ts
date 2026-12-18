@@ -1,6 +1,6 @@
 import { simDay } from '../league/league';
 import { ovr } from '../sim/generate';
-import { afterDay, chooseCollege, contractLabel, enterDraft, finishSeason, newCareer, nextProSeason, retire, returnToSchool, signOffer, signTwoWay, simOtherLeagues, type Career } from './career';
+import { afterDay, chooseCollege, contractLabel, extensionOffer, requestTrade, signExtension, enterDraft, finishSeason, newCareer, nextProSeason, retire, returnToSchool, signOffer, signTwoWay, simOtherLeagues, type Career } from './career';
 import { money } from '../world/finance';
 
 test('a career runs from freshman year through the draft and pros', async () => {
@@ -16,11 +16,15 @@ test('a career runs from freshman year through the draft and pros', async () => 
     else if (c.step === 'collegeChoice') { if (c.yearAtLevel >= 2) enterDraft(c); else returnToSchool(c); }
     else if (c.step === 'draft') enterDraft(c);
     else if (c.step === 'ineligible') signTwoWay(c);
-    else if (c.step === 'proChoice') { if (c.yearAtLevel >= 6) retire(c); else nextProSeason(c); }
+    else if (c.step === 'proChoice') {
+      if (extensionOffer(c)) { signExtension(c); log.push('  extension ' + contractLabel(c)); }
+      if (c.yearAtLevel === 2) requestTrade(c);
+      if (c.yearAtLevel >= 6) retire(c); else nextProSeason(c);
+    }
     if (c.step === 'freeAgent') { log.push('FA ' + c.faOffers!.map(o => `${o.name} ${money(o.amt)}x${o.yrs} ${o.kind} ${o.role}`).join(', ')); signOffer(c, c.faOffers![0].team); }
-    if (c.level === 'pro') log.push('  ' + contractLabel(c) + ' earned ' + money(c.earnings) + ' team ' + c.player.team);
+    if (c.level === 'pro') log.push('  ' + contractLabel(c) + ' earned ' + money(c.earnings) + ' team ' + c.player.team + ` morale ${Math.round(c.morale ?? 0)} trust ${Math.round(c.trust ?? 0)}`);
   }
-  console.log(c.news.filter(n => /Injured|Growth|recovered/.test(n)).reverse().join('\n'));
+  console.log(c.news.filter(n => /trade|Trade|Honors|All-Star|Hall|extension|traded/.test(n)).reverse().join('\n'));
   console.log(log.join('\n'), '\n', c.news.slice(0, 3).join(' | '), 'potential', c.potential, 'final ovr', ovr(c.player));
   expect(c.step).toBe('retired');
   expect(c.world.players.me.h.length).toBe(c.history.length);

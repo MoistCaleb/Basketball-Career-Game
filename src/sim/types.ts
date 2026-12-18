@@ -20,6 +20,8 @@ export interface Player {
 /** players[0..4] are starters in PG..C order; rest is bench by depth. */
 export interface Team {
   id: string; name: string; abbr: string; color: string; players: Player[];
+  /** coaching style, -1..1: faster pace, more threes */
+  style?: { pace: number; three: number };
 }
 
 export interface SimConfig {
