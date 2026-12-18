@@ -138,6 +138,7 @@ export function PowerCard({ c, teamId }: { c: Career; teamId: string }) {
   const pr = c.fun?.pr, lg = c.league;
   if (!pr || lg.phase !== 'regular') return null;
   const r = pr.ranks.indexOf(teamId) + 1, p = pr.prev ? pr.prev.indexOf(teamId) + 1 : 0;
+  if (r === 0) return null;
   const mv = p ? p - r : 0;
   return (
     <div className="card col">

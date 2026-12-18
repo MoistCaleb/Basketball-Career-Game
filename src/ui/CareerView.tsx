@@ -1,3 +1,4 @@
+import { DraftNight } from './DraftNight';
 import { Banner, GoalsCard, HotTag, PowerCard, RecapCard, SeriesCard } from './FunViews';
 import { Timeline, shareCard } from './Timeline';
 import { useEffect, useState } from 'react';
@@ -34,6 +35,7 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   const [ntc, setNtc] = useState(false);
   const [sec, setSec] = useState<Section>('home');
   const [psub, setPsub] = useState<PlayerSub>('overview');
+  const [draftOpen, setDraftOpen] = useState(false);
   const [ssub, setSsub] = useState<SeasonSub>('scores');
   const [lnav, setLnav] = useState<LeagueNav>(() => leagueNav(c.level));
   const openPlayer = (id: string) => { setLnav({ ...leagueNav(c.world.players[id]?.lv ?? c.level), pid: id }); setSec('league'); };
@@ -102,7 +104,7 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
             </button>
           );
         })}</div>
-        <button className="primary" onClick={() => act(enterDraft)}>Go to draft night</button></div>
+        <button className="primary" onClick={() => { act(enterDraft); setDraftOpen(true); }}>Go to draft night</button></div>
     );
   }
   else if (c.step === 'ineligible') panel = (
@@ -136,13 +138,14 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   const sections: Section[] = retired ? ['home', 'player', 'life', 'league'] : ['home', 'player', 'season', 'life', 'league'];
   const decision = (lg.phase === 'done' && !retired) || !!c.story?.pending;
 
+  if (draftOpen && c.draftNight) return <DraftNight c={c} onClose={() => { saveCareer(c); setDraftOpen(false); }} />;
   if (S.overlay) return S.overlay;
   let body: React.ReactNode;
   if (sec === 'player') body = <PlayerCard c={c} view={psub} setView={setPsub} onPlayer={openPlayer} onChange={() => { saveCareer(c); setV(v => v + 1); }} />;
   else if (sec === 'season' && !retired) body = <SeasonTab s={S} sub={ssub} setSub={setSsub} onPlayer={openPlayer} />;
   else if (sec === 'life') body = <LifeView c={c} onChange={() => { saveCareer(c); setV(v => v + 1); }} />;
   else if (sec === 'league') body = <WorldView w={c.world} myTeam={c.job?.team ?? c.player.team ?? undefined} level={c.level} live={c.league} nav={lnav} setNav={setLnav} />;
-  else body = retired ? <RetiredHome c={c} act={act} /> : <Home c={c} S={S} teamId={me} panel={lg.phase === 'done' && !retired ? panel : null} go={setSec} bump={() => { saveCareer(c); setV(v => v + 1); }} />;
+  else body = retired ? <RetiredHome c={c} act={act} /> : <Home c={c} S={S} teamId={me} panel={lg.phase === 'done' && !retired ? panel : null} go={setSec} bump={() => { saveCareer(c); setV(v => v + 1); }} watchDraft={() => setDraftOpen(true)} />;
 
   return (
     <main className="shell career">
@@ -167,7 +170,7 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
 }
 
 /** Home: what needs your attention, your team, your line, the news. */
-function Home({ c, S, teamId, panel, go, bump }: { c: Career; S: ReturnType<typeof useSeason>; teamId: string; panel: React.ReactNode; go: (s: Section) => void; bump: () => void }) {
+function Home({ c, S, teamId, panel, go, bump, watchDraft }: { c: Career; S: ReturnType<typeof useSeason>; teamId: string; panel: React.ReactNode; go: (s: Section) => void; bump: () => void; watchDraft: () => void }) {
   const lg = c.league, t = lg.teams.find(x => x.id === teamId)!, r = lg.rec[teamId];
   const conf = confOf(lg, teamId), rank = standings(lg, conf.teams).indexOf(teamId) + 1;
   const mineToday = S.today.filter(x => S.mine(x.game));
@@ -179,6 +182,9 @@ function Home({ c, S, teamId, panel, go, bump }: { c: Career; S: ReturnType<type
       {panel}
       <EventCard c={c} bump={bump} />
       {!c.job && <Banner c={c} bump={bump} />}
+      {c.draftNight && !c.draftNight.seen && (
+        <div className="card"><div className="gteams"><b>Draft night is in the books</b><small className="dim">{c.draftNight.picks[0]?.name} went first overall.</small></div><button className="primary" onClick={watchDraft}>Watch it</button></div>
+      )}
       {lg.phase === 'done' && lg.champ && <Champ lg={lg} />}
       <div className="card col">
         <div className="teamline"><span className="dot" style={{ background: t.color }} /><b>{t.name}</b><span className="dim">{r.w}-{r.l} · {rank}{['th', 'st', 'nd', 'rd'][rank % 10 < 4 && Math.floor(rank / 10) !== 1 ? rank % 10 : 0]} in {conf.name}</span></div>

@@ -61,6 +61,8 @@ export interface Career {
   fun?: FN.Fun;
   /** something that should stop 'Next event' simming */
   alert?: string;
+  /** the most recent draft, pick by pick, for draft night */
+  draftNight?: DraftNight;
   nextSeed?: number;
   draft?: { pick: number | null; team: string };
   news: string[];
@@ -132,6 +134,9 @@ export function newCareer(inp: CreateInput, hsTeamIdx: number, seed = Math.floor
   };
 }
 
+export interface DraftPick { n: number; id: string; name: string; pos: string; age: number; ovr: number; pot: number; from: string; team: string; tname: string; color: string }
+export interface DraftNight { y: number; picks: DraftPick[]; me: boolean; seen?: boolean }
+export const markDraftSeen = (c: Career) => { if (c.draftNight) c.draftNight.seen = true; };
 export type Start = 'standard' | 'late' | 'phenom' | 'overseas' | 'second';
 export const STARTS: [Start, string, string][] = [
   ['standard', 'High school freshman', 'The usual road: high school, college, the draft.'],
@@ -469,11 +474,22 @@ function worldYear(c: Career, meDeclares = false) {
   const before = c.player.team;
   const meBoost = Object.fromEntries((c.workouts ?? []).map(x => [x.team, x.boost]));
   const j = c.job;
+  const school = new Map<string, string>();
+  for (const t of c.world.teams.college) for (const id of t.roster) school.set(id, t.name);
+  for (const t of c.world.teams.hs) for (const id of t.roster) school.set(id, (c.world.players[id]?.age ?? 0) >= 19 ? 'Overseas' : t.name);
   const res = worldOffseason(c.world, new Rng((c.seed ^ (c.world.year * 2654435761)) >>> 0), { me: 'me', meDeclares, meAdj: c.combine?.delta, meBoost, gm: j && { team: j.team, role: j.role, keep: j.keep, board: j.board } });
+  c.draftNight = {
+    y: c.world.year, me: meDeclares,
+    picks: res.draft.map(d => {
+      const p = c.world.players[d.id], t = c.world.teams.pro.find(x => x.id === d.team)!;
+      const last = p?.h.filter(r => r[1] !== 2).at(-1);
+      return { n: d.pick, id: d.id, name: p?.name ?? '?', pos: p?.pos ?? '', age: p?.age ?? 0, ovr: p ? ovr(p) : 0, pot: p?.pot ?? 0, from: school.get(d.id) ?? (last ? last[2] : 'International'), team: t.abbr, tname: t.name, color: t.color };
+    }),
+  };
   const draftNews = res.draft.slice(0, 3).map(d => `Pick ${d.pick}: ${c.world.players[d.id]?.name} to the ${c.world.teams.pro.find(t => t.id === d.team)?.name}.`);
   c.news.unshift(...res.news.slice(-1), ...draftNews);
   if (before && c.world.teams.pro.some(t => t.id === before) && c.player.team && before !== c.player.team) moment(c, `Traded to the ${c.world.teams.pro.find(t => t.id === c.player.team)!.name}`, 'move');
-  if (before && c.player.lv === 'pro' && c.player.team && before !== c.player.team) c.news.unshift(`You've been traded to the ${c.world.teams.pro.find(t => t.id === c.player.team)!.name}.`);
+  if (before && c.world.teams.pro.some(t => t.id === before) && c.player.team && before !== c.player.team) c.news.unshift(`You've been traded to the ${c.world.teams.pro.find(t => t.id === c.player.team)!.name}.`);
   return res;
 }
 
@@ -519,6 +535,7 @@ export function startSeason(c: Career, level: Level, teamIdx: number, yearAtLeve
     const ranked = [...lg.teams].sort((a, b) => leagueRating(b) - leagueRating(a));
     const last = [...c.history].reverse().find(h => h.level === level && h.gp >= 5);
     f.goals = FN.makeGoals({ level, pos: c.player.pos, ovr: ovr(c.player), teamRank: ranked.indexOf(me), nTeams: ranked.length, gpt: gamesPerTeam(lg), last: last && { pts: last.pts, reb: last.reb, ast: last.ast } });
+    f.pr = undefined;
     f.gs = c.season; f.awStart = c.player.aw?.length ?? 0; f.clutch = 0; f.hot = 0; f.seen = 0; f.banner = undefined;
   }
 }
