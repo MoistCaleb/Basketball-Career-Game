@@ -104,7 +104,10 @@ export function summerLeague(w: World, myTeamId: string, seed: number): SummerRe
     const extra = w.fa.map(id => w.players[id]).filter(p => p && p.age <= 25).sort((a, b) => ovr(b) - ovr(a));
     for (let i = rng.int(0, 20); ids.length < 10 && i < extra.length; i++) if (!ids.includes(extra[i].id)) ids.push(extra[i].id);
     for (const p of playersOf(w, t).sort((a, b) => a.yos - b.yos)) if (ids.length < 10 && !ids.includes(p.id)) ids.push(p.id);
-    return squad(w, t.id, t.name, t.abbr, t.color, ids);
+    const sq = squad(w, t.id, t.name, t.abbr, t.color, ids);
+    // summer league is for the kids: rookies and second-year players carry the minutes
+    for (const p of sq.players) { const y = (p as WPlayer).yos ?? 3; p.mb = y === 0 ? 9 : y <= 1 ? 6 : y <= 2 ? 3 : 0; }
+    return sq;
   };
   const me = w.teams.pro.find(t => t.id === myTeamId)!;
   const mine = young(me);

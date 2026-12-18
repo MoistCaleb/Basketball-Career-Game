@@ -1,3 +1,4 @@
+import { buy, signDeal } from './life';
 import { simDay } from '../league/league';
 import { ovr } from '../sim/generate';
 import { afterDay, chooseCollege, contractLabel, extensionOffer, requestTrade, signExtension, enterDraft, finishSeason, newCareer, nextProSeason, retire, returnToSchool, signOffer, signTwoWay, simOtherLeagues, goToCombine, doWorkout, type Career } from './career';
@@ -23,6 +24,7 @@ test('a career runs from freshman year through the draft and pros', async () => 
       if (c.yearAtLevel >= 6) retire(c); else nextProSeason(c);
     }
     if (c.step === 'freeAgent') { log.push('FA ' + c.faOffers!.map(o => `${o.name} ${money(o.amt)}x${o.yrs} ${o.kind} ${o.role}`).join(', ')); signOffer(c, c.faOffers![0].team); }
+    if (c.level === 'pro') { const l = c.life!; for (const d of [...(l.offers ?? [])]) signDeal(l, d.brand); for (const id of ['trainer', 'loft', 'coupe', 'house']) buy(l, id); log.push(`  cash ${money(l.cash)} fame ${l.fame.toFixed(1)} deals ${l.deals.length} owned ${l.owned.join(',')} media ${l.media.length}`); }
     if (c.level === 'pro') log.push('  ' + contractLabel(c) + ' earned ' + money(c.earnings) + ' team ' + c.player.team + ` morale ${Math.round(c.morale ?? 0)} trust ${Math.round(c.trust ?? 0)}`);
   }
   console.log(c.news.filter(n => /trade|Trade|Honors|All-Star|Hall|extension|traded/.test(n)).reverse().join('\n'));

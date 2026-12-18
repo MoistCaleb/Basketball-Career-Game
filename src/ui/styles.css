@@ -239,3 +239,10 @@ button.on { border-color: var(--accent); color: var(--accent); }
 .hist tr.po td:first-child { box-shadow: inset 2px 0 0 #ffd23f; }
 .hrow.mine { background: rgba(255, 138, 42, .12); }
 .pickrow b.pos { color: #7fd99a; } .pickrow b.neg { color: #ff8f8f; }
+.fill { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.meter { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+.card b.big { font-size: 26px; }
+.card.sel { border-color: var(--accent); }
+.neg { color: #ff8f8f; }
+.news li.neg { color: #ff8f8f; }

@@ -7,18 +7,20 @@ import { money } from '../world/finance';
 import { WorldView } from './WorldView';
 import { ovr } from '../sim/generate';
 import { Champ, GameItem, GameRow, SeasonTab, SimBar, useSeason, type SeasonSub } from './LeagueView';
+import { LifeView } from './LifeView';
 import { PlayerCard, type PlayerSub } from './PlayerCard';
 import { leagueNav, type LeagueNav } from './WorldView';
 import { bigBoard, classRankings, mockDraft } from '../world/prospects';
 
-type Section = 'home' | 'player' | 'season' | 'league';
+type Section = 'home' | 'player' | 'season' | 'life' | 'league';
 const ICON: Record<Section, string> = {
   home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
   player: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 9a8 8 0 0 1 16 0',
   season: 'M4 5h16v15H4zM4 9h16M9 3v4M15 3v4',
+  life: 'M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6',
   league: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
 };
-const LABEL: Record<Section, string> = { home: 'Home', player: 'Player', season: 'Season', league: 'League' };
+const LABEL: Record<Section, string> = { home: 'Home', player: 'Player', season: 'Season', life: 'Life', league: 'League' };
 
 export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   const [, setV] = useState(0);
@@ -120,13 +122,14 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
 
   const retired = c.step === 'retired';
   const lg = c.league, me = c.player.team ?? t.id;
-  const sections: Section[] = retired ? ['home', 'player', 'league'] : ['home', 'player', 'season', 'league'];
+  const sections: Section[] = retired ? ['home', 'player', 'life', 'league'] : ['home', 'player', 'season', 'life', 'league'];
   const decision = lg.phase === 'done' && !retired;
 
   if (S.overlay) return S.overlay;
   let body: React.ReactNode;
   if (sec === 'player') body = <PlayerCard c={c} view={psub} setView={setPsub} onChange={() => { saveCareer(c); setV(v => v + 1); }} />;
   else if (sec === 'season' && !retired) body = <SeasonTab s={S} sub={ssub} setSub={setSsub} onPlayer={openPlayer} />;
+  else if (sec === 'life') body = <LifeView c={c} onChange={() => { saveCareer(c); setV(v => v + 1); }} />;
   else if (sec === 'league') body = <WorldView w={c.world} myTeam={c.player.team ?? undefined} level={c.level} live={c.league} nav={lnav} setNav={setLnav} />;
   else body = retired ? <RetiredHome c={c} /> : <Home c={c} S={S} teamId={me} panel={decision ? panel : null} go={setSec} />;
 

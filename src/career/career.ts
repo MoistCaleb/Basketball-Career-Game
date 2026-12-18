@@ -1,3 +1,4 @@
+import * as Life from './life';
 import { intlTournament, myIntl, summerLeague, INTL_EVERY, type SummerReport } from '../world/events';
 import { genPlayer, ovr } from '../sim/generate';
 import { Rng } from '../sim/rng';
@@ -43,6 +44,7 @@ export interface Career {
   deadline?: number; allStar?: number;
   /** every game the user played, by season */ logs?: { season: number; lv: Level; team: string; rows: LogRow[] }[];
   combine?: Combine; workouts?: ReturnType<typeof workout>[]; wing?: number;
+  life?: Life.Life;
   /** summer league and international reports */ summer?: SummerReport[];
   /** 0-100 */ morale?: number; trust?: number; tradeReq?: boolean;
   nextSeed?: number;
@@ -102,6 +104,9 @@ export function newCareer(inp: CreateInput, hsTeamIdx: number, seed = Math.floor
 /** Preview of a league (for the quick-play mode). */
 export const previewLeague = (level: Level, seed: number) => newLeague(level, seed);
 
+export const lifeOf = (c: Career) => (c.life ??= Life.newLife());
+const marketNow = (c: Career) => (c.level === 'pro' ? Life.marketOf(myWTeam(c)) : 1);
+export function setAgent(c: Career, i: number) { const l = lifeOf(c); if (l.agentSet === c.season) return; l.agent = i; l.agentSet = c.season; c.news.unshift(`You hire: ${Life.AGENTS[i].name}.`); }
 export const myTeam = (c: Career) => c.league.teams[c.teamIdx];
 export const myWTeam = (c: Career): WTeam | undefined => c.player.team ? c.world.teams[c.player.lv ?? c.level].find(t => t.id === c.player.team) : undefined;
 const YEAR = ['Freshman', 'Sophomore', 'Junior', 'Senior'];
@@ -172,6 +177,7 @@ export function finishSeason(c: Career) {
     if (mine) { mine.s = c.season + 1; (c.summer ??= []).push(mine); c.news.unshift(mine.note); }
     else c.news.unshift(c.world.log[0][1]);
   }
+  Life.mediaSeason(lifeOf(c), (c.player.aw ?? []).slice(had).map(([, k]) => k), s ? s.pts / Math.max(1, s.gp) : 0, c.level, marketNow(c));
   if (won.length) c.news.unshift(`Honors: ${won.map(([, k]) => HONOR[k]).join(', ')}!`);
   c.history.push({
     season: c.season, age: c.player.age, level: c.level, team: t.name, color: t.color,
@@ -230,6 +236,12 @@ export function startSeason(c: Career, level: Level, teamIdx: number, yearAtLeve
     ceilFloor(c.player, c.dev, 82); c.potential = ceilOvr(c.player, c.dev); c.player.pot = c.potential;
     if (c.player.c) c.earnings += c.player.c.amt;
   }
+  {
+    const l = lifeOf(c), news: string[] = [];
+    l.seen = 0;
+    Life.payday(l, level === 'pro' ? c.player.c?.amt ?? 0 : 0, new Rng((c.seed + c.season * 7717) >>> 0), level, level === 'pro' ? Life.marketOf(c.world.teams.pro.find(t => t.id === c.player.team)) : 1, c.season, news);
+    c.news.unshift(...news.reverse());
+  }
   if (level === 'college' && yearAtLevel === 1) c.dev.gpa = 3.0;
   c.league = leagueFor(c.world, level, seed ?? ((c.seed + c.season * 7919) >>> 0));
   c.league.track = 'me';
@@ -260,8 +272,10 @@ export function afterDay(c: Career, played: Game[]) {
   const s = lg.stats['me'];
   const before = ovr(c.player);
   const morale = c.morale ?? 60;
-  const news = dailyGrowth(c.player, c.dev, s && { gp: s.gp, min: s.min, pts: s.pts, reb: s.reb, ast: s.ast, stl: s.stl, blk: s.blk, tpm: s.tpm }, games, teamPlayed, rng, GPW[c.level], c.level, 0.85 + 0.3 * morale / 100);
+  const news = dailyGrowth(c.player, c.dev, s && { gp: s.gp, min: s.min, pts: s.pts, reb: s.reb, ast: s.ast, stl: s.stl, blk: s.blk, tpm: s.tpm }, games, teamPlayed, rng, GPW[c.level], c.level, (0.85 + 0.3 * morale / 100) * Life.lifeDev(c.life), Life.lifeInj(c.life));
   if (teamPlayed && s?.gp) moraleTick(c, news);
+  const l = lifeOf(c);
+  while (lg.log && (l.seen ?? 0) < lg.log.length) Life.mediaGame(l, lg.log[l.seen = (l.seen ?? 0) + 1, l.seen - 1], c.season, s ? s.pts / Math.max(1, s.gp) : 0, c.level, marketNow(c), c.player.name, news);
   if (ovr(c.player) > before) news.push(`Up to ${ovr(c.player)} OVR.`);
   c.news.unshift(...news.reverse());
   c.news.length = Math.min(c.news.length, 40);
@@ -298,7 +312,7 @@ function moraleTick(c: Career, news: string[]) {
   const scale = c.level === 'pro' ? 1 : c.level === 'college' ? 40 / 48 : 32 / 48;
   const expect = (rank < 3 ? 32 : rank < 5 ? 28 : rank < 8 ? 20 : rank < 10 ? 12 : 5) * scale;
   const mpg = s.min / s.gp, pct = r.w / Math.max(1, r.w + r.l);
-  const target = Math.max(5, Math.min(98, 62 + (mpg - expect) * 1.6 + (pct - 0.5) * 40 + (c.tradeReq ? -10 : 0)));
+  const target = Math.max(5, Math.min(98, 62 + (mpg - expect) * 1.6 + (pct - 0.5) * 40 + (c.tradeReq ? -10 : 0) + Life.lifeMorale(c.life)));
   const old = c.morale ?? 60;
   c.morale = old + (target - old) * 0.06;
   // trust: per-36 production against the team's other regulars
@@ -330,7 +344,7 @@ function makeOffers(c: Career) {
   const rng = new Rng((c.seed + 424242) >>> 0);
   // a prospect gets looks from programs around his level; stronger players draw stronger programs
   const ranked = c.world.teams.college.map((t, idx) => ({ idx, t, r: teamRating(c.world, t) })).sort((a, b) => b.r - a.r);
-  const target = Math.max(0, Math.min(ranked.length - 1, Math.round((62 - o) * 4 + 30)));
+  const target = Math.max(0, Math.min(ranked.length - 1, Math.round((62 - o) * 4 + 30 - lifeOf(c).fame / 4)));
   const picks = new Set<number>();
   for (let i = 0; i < 12 && picks.size < 5; i++) picks.add(Math.max(0, Math.min(ranked.length - 1, target + rng.int(-12, 14))));
   c.offers = [...picks].sort((a, b) => a - b).map(k => {
@@ -442,6 +456,7 @@ function makeFaOffers(c: Career) {
     else if (pay < F.taxLine(cba) && ask > F.mle(cba) * 0.6) { amt = Math.min(ask, F.mle(cba)); kind = 'mle'; }
     else if (o >= Math.min(...others.map(ovr)) + 1) { amt = F.minSalary(cba, me.yos); kind = 'min'; }
     if (!amt) continue;
+    if (kind !== 'min') amt *= Life.AGENTS[lifeOf(c).agent].pay * (1 + lifeOf(c).fame / 500);
     amt = Math.min(amt, F.maxSalary(cba, me.yos));
     if (kind === 'std') kind = F.kindFor(cba, amt, me.yos);
     const better = others.filter(p => ovr(p) > o).length;
@@ -455,14 +470,18 @@ function makeFaOffers(c: Career) {
 }
 
 export const ntcEligible = (c: Career) => ovr(c.player) >= 88 && c.player.yos >= 7;
-export function requestTrade(c: Career, on = true) { c.tradeReq = on; c.news.unshift(on ? 'You asked the front office for a trade.' : 'You withdrew your trade request.'); }
+export function requestTrade(c: Career, on = true) {
+  c.tradeReq = on;
+  if (on) { const n: string[] = []; Life.headline(lifeOf(c), c.season, `Sources: ${c.player.name} has asked the ${myTeam(c).name} for a trade.`, -1, n); lifeOf(c).fame = Math.min(100, lifeOf(c).fame + 2); c.news.unshift(...n); }
+  else c.news.unshift('You withdrew your trade request.');
+}
 
 /** One year left on the deal: the team may offer an extension. */
 export function extensionOffer(c: Career) {
   const me = c.player, k = me.c;
   if (c.level !== 'pro' || c.step !== 'proChoice' || !k || k.yrs !== 2 || k.kind === 'two-way' || ovr(me) < 78) return null;
   const rng = new Rng((c.seed + c.season * 313) >>> 0);
-  const amt = F.marketValue(c.world.cba, ovr(me) + (me.age <= 25 ? 1 : 0), me.age + 1, me.yos + 1) * rng.range(0.92, 1.0);
+  const amt = Math.min(F.maxSalary(c.world.cba, me.yos + 1), F.marketValue(c.world.cba, ovr(me) + (me.age <= 25 ? 1 : 0), me.age + 1, me.yos + 1) * rng.range(0.92, 1.0) * Life.AGENTS[lifeOf(c).agent].pay);
   return { amt, yrs: F.contractYears(me.age + 1, ovr(me), rng) + (me.age <= 26 ? 1 : 0) };
 }
 export function signExtension(c: Career, ntc = false) {

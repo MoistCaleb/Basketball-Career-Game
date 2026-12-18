@@ -78,7 +78,7 @@ function flush(p: Player, d: Dev) {
 }
 
 /** One day of the season. Returns news lines. */
-export function dailyGrowth(p: Player, d: Dev, s: Dev['last'] | undefined, gamesInSeason: number, teamPlayed: boolean, rng: Rng, gpw = 3.5, level: Level = 'pro', mult = 1): string[] {
+export function dailyGrowth(p: Player, d: Dev, s: Dev['last'] | undefined, gamesInSeason: number, teamPlayed: boolean, rng: Rng, gpw = 3.5, level: Level = 'pro', mult = 1, injMult = 1): string[] {
   const news: string[] = [];
   const cur = s ?? d.last;
   const played = cur.gp > d.last.gp;
@@ -115,7 +115,7 @@ export function dailyGrowth(p: Player, d: Dev, s: Dev['last'] | undefined, games
 
   // Injury risk scales with minutes, fatigue resistance, age; resting halves it.
   if (played && !d.injury) {
-    const risk = 0.007 * Math.min(1.4, delta.min / 30) * (1.35 - p.r.stam / 100) * (p.age > 30 ? 1 + (p.age - 30) * 0.08 : 1) * (d.focus === 'rest' ? 0.5 : INTENSITY[d.intensity].risk);
+    const risk = 0.007 * Math.min(1.4, delta.min / 30) * (1.35 - p.r.stam / 100) * (p.age > 30 ? 1 + (p.age - 30) * 0.08 : 1) * (d.focus === 'rest' ? 0.5 : INTENSITY[d.intensity].risk) * injMult;
     if (rng.chance(risk)) { d.injury = rollInjury(rng); const n = injuryGames(d.injury, gpw); news.push(`Injured: ${d.injury.name}, out ${n} game${n > 1 ? 's' : ''} (${d.injury.total < 1 ? 'day-to-day' : `${Math.round(d.injury.total)} weeks`}).`); applyInjuryDamage(p, d, rng); }
   }
   return news;
