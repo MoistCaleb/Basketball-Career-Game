@@ -13,19 +13,27 @@ const ft = (h: number) => `${Math.floor(h / 12)}'${h % 12}"`;
 const f1 = (n: number) => n.toFixed(1);
 const pct = (n: number) => (n ? (n * 100).toFixed(0) : '–');
 
-export function WorldView({ w, myTeam, level }: { w: World; myTeam?: string; level: Level }) {
-  const [sub, setSub] = useState<'teams' | 'fa' | 'history' | 'office'>('teams');
-  const [lv, setLv] = useState<Level>(level);
-  const [teamId, setTeamId] = useState<string | null>(null);
-  const [pid, setPid] = useState<string | null>(null);
+export type LeagueSub = 'teams' | 'fa' | 'history' | 'office';
+export interface LeagueNav { sub: LeagueSub; lv: Level; teamId: string | null; pid: string | null; from?: LeagueNav }
+export const leagueNav = (lv: Level): LeagueNav => ({ sub: 'teams', lv, teamId: null, pid: null });
 
-  if (pid && w.players[pid]) return <PlayerPage w={w} p={w.players[pid]} onBack={() => setPid(null)} onTeam={id => { setPid(null); setTeamId(id); setSub('teams'); }} />;
+export function WorldView({ w, myTeam, level, nav: navIn, setNav: setNavIn }: { w: World; myTeam?: string; level: Level; nav?: LeagueNav; setNav?: (n: LeagueNav) => void }) {
+  const [own, setOwn] = useState<LeagueNav>(() => leagueNav(level));
+  const nav = navIn ?? own, setNav = setNavIn ?? setOwn;
+  const { sub, lv, teamId, pid } = nav;
+  const go = (p: Partial<LeagueNav>, push = false) => setNav({ ...nav, ...p, from: push ? nav : nav.from });
+  const setSub = (x: LeagueSub) => go({ sub: x, teamId: null, pid: null, from: undefined });
+  const setLv = (x: Level) => go({ lv: x });
+  const setTeamId = (id: string | null) => (id ? go({ teamId: id, pid: null }, true) : setNav(nav.from ?? { ...nav, teamId: null }));
+  const setPid = (id: string | null) => (id ? go({ pid: id }, true) : setNav(nav.from ?? { ...nav, pid: null }));
+
+  if (pid && w.players[pid]) return <PlayerPage w={w} p={w.players[pid]} onBack={() => setPid(null)} onTeam={id => setNav({ sub: 'teams', lv: w.players[pid].lv ?? lv, teamId: id, pid: null, from: nav })} />;
   const t = teamId ? Object.values(w.teams).flat().find(x => x.id === teamId) : null;
 
   return (
     <section className="world">
       <div className="seg">
-        {(['teams', 'fa', 'history', 'office'] as const).map(k => <button key={k} className={sub === k ? 'on' : ''} onClick={() => { setSub(k); setTeamId(null); }}>{k === 'teams' ? 'Teams' : k === 'fa' ? 'Free agents' : k === 'history' ? 'History' : 'Office'}</button>)}
+        {(['teams', 'fa', 'history', 'office'] as LeagueSub[]).map(k => <button key={k} className={sub === k ? 'on' : ''} onClick={() => setSub(k)}>{k === 'teams' ? 'Teams' : k === 'fa' ? 'Free agents' : k === 'history' ? 'History' : 'Office'}</button>)}
       </div>
       {sub === 'teams' && !t && <>
         <div className="seg">{(['pro', 'college', 'hs'] as Level[]).map(l => <button key={l} className={lv === l ? 'on' : ''} onClick={() => setLv(l)}>{LVL[l]}</button>)}</div>

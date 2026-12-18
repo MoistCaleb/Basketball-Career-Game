@@ -1,38 +1,42 @@
 import { useEffect, useState } from 'react';
+import { phaseLabel, standings, confOf, type Game } from '../league/league';
 import {
   afterDay, startBackgroundSim, careerTotals, chooseCollege, contractLabel, enterDraft, extensionOffer, ntcEligible, requestTrade, signExtension, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, signOffer, signTwoWay, simOtherLeagues, stageLabel, type Career,
 } from '../career/career';
 import { money } from '../world/finance';
 import { WorldView } from './WorldView';
 import { ovr } from '../sim/generate';
-import { LeagueView } from './LeagueView';
-import { PlayerCard } from './PlayerCard';
+import { Champ, GameItem, GameRow, SeasonTab, SimBar, useSeason, type SeasonSub } from './LeagueView';
+import { PlayerCard, type PlayerSub } from './PlayerCard';
+import { leagueNav, type LeagueNav } from './WorldView';
+
+type Section = 'home' | 'player' | 'season' | 'league';
+const ICON: Record<Section, string> = {
+  home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
+  player: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 9a8 8 0 0 1 16 0',
+  season: 'M4 5h16v15H4zM4 9h16M9 3v4M15 3v4',
+  league: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+};
+const LABEL: Record<Section, string> = { home: 'Home', player: 'Player', season: 'Season', league: 'League' };
 
 export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   const [, setV] = useState(0);
   const [prog, setProg] = useState<number | null>(null);
   const [ntc, setNtc] = useState(false);
+  const [sec, setSec] = useState<Section>('home');
+  const [psub, setPsub] = useState<PlayerSub>('overview');
+  const [ssub, setSsub] = useState<SeasonSub>('scores');
+  const [lnav, setLnav] = useState<LeagueNav>(() => leagueNav(c.level));
+  const openPlayer = (id: string) => { setLnav({ ...leagueNav(c.world.players[id]?.lv ?? c.level), pid: id }); setSec('league'); };
   useEffect(() => { if (c.step === 'season') startBackgroundSim(c); }, [c, c.season, c.step]);
-  const act = (f: (c: Career) => void) => { f(c); saveCareer(c); setV(v => v + 1); };
+  const act = (f: (c: Career) => void) => { f(c); saveCareer(c); setV(v => v + 1); setSec('home'); };
+  const S = useSeason(c.league, { mine: c.player.team ?? undefined, persist: () => saveCareer(c), afterDay: played => afterDay(c, played) });
   const endSeason = async () => {
     setProg(0);
     await simOtherLeagues(c, setProg);
     setProg(null);
     act(finishSeason);
   };
-
-  if (c.step === 'retired') {
-    const all = careerTotals(c), pro = careerTotals(c, 'pro');
-    return (
-      <main className="lab">
-        <header className="lghead"><h1>Career complete</h1><button className="ghost" onClick={onMenu}>Menu</button></header>
-        <div className="champ">{c.player.name} · {pro.seasons} pro seasons · {pro.pts.toFixed(1)} PPG · {all.titles} title{all.titles === 1 ? '' : 's'}</div>
-        {c.earnings > 0 && <p className="dim">Career earnings {money(c.earnings)}</p>}
-        <PlayerCard c={c} onChange={() => {}} />
-        <WorldView w={c.world} level="pro" />
-      </main>
-    );
-  }
 
   const t = myTeam(c);
   const projection = () => {
@@ -88,16 +92,75 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
       ))}</div>
   );
 
+  const retired = c.step === 'retired';
+  const lg = c.league, me = c.player.team ?? t.id;
+  const sections: Section[] = retired ? ['home', 'player', 'league'] : ['home', 'player', 'season', 'league'];
+  const decision = lg.phase === 'done' && !retired;
+
+  if (S.overlay) return S.overlay;
+  let body: React.ReactNode;
+  if (sec === 'player') body = <PlayerCard c={c} view={psub} setView={setPsub} onChange={() => { saveCareer(c); setV(v => v + 1); }} />;
+  else if (sec === 'season' && !retired) body = <SeasonTab s={S} sub={ssub} setSub={setSsub} onPlayer={openPlayer} />;
+  else if (sec === 'league') body = <WorldView w={c.world} myTeam={c.player.team ?? undefined} level={c.level} nav={lnav} setNav={setLnav} />;
+  else body = retired ? <RetiredHome c={c} /> : <Home c={c} S={S} teamId={me} panel={decision ? panel : null} go={setSec} />;
+
   return (
-    <LeagueView key={`${c.season}`} lg={c.league} onMenu={onMenu}
-      career={{
-        teamId: t.id, title: c.player.name, subtitle: `${stageLabel(c)} · ${t.name} · Y${c.world.year}`,
-        tabs: [
-          { key: 'me', label: 'My player', render: () => <PlayerCard c={c} onChange={() => { saveCareer(c); setV(v => v + 1); }} /> },
-          { key: 'world', label: 'World', render: () => <WorldView w={c.world} myTeam={c.player.team ?? undefined} level={c.level} /> },
-        ],
-        afterDay: played => afterDay(c, played),
-        endPanel: () => panel, persist: () => saveCareer(c),
-      }} />
+    <main className="shell">
+      <header className="top">
+        <div><h1>{c.player.name}</h1><small>{retired ? 'Career complete' : `${stageLabel(c)} · ${t.name} · Y${c.world.year} · ${S.busy ?? phaseLabel(lg)}`}</small></div>
+        <button className="ghost" onClick={onMenu}>Menu</button>
+      </header>
+      {!retired && <SimBar s={S} />}
+      <div className="content">{body}</div>
+      <nav className="bnav">
+        {sections.map(k => (
+          <button key={k} className={sec === k ? 'on' : ''} onClick={() => { if (sec === k && k === 'league') setLnav(leagueNav(c.level)); setSec(k); }}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICON[k]} /></svg>
+            <span>{LABEL[k]}</span>{k === 'home' && decision && sec !== 'home' && <i className="badge" />}
+          </button>
+        ))}
+      </nav>
+    </main>
+  );
+}
+
+/** Home: what needs your attention, your team, your line, the news. */
+function Home({ c, S, teamId, panel, go }: { c: Career; S: ReturnType<typeof useSeason>; teamId: string; panel: React.ReactNode; go: (s: Section) => void }) {
+  const lg = c.league, t = lg.teams.find(x => x.id === teamId)!, r = lg.rec[teamId];
+  const conf = confOf(lg, teamId), rank = standings(lg, conf.teams).indexOf(teamId) + 1;
+  const mineToday = S.today.filter(x => S.mine(x.game));
+  const recent: Game | undefined = S.lastDay.find(g => S.mine(g) && g.score)
+    ?? [...lg.days.slice(0, lg.day + 1)].reverse().flat().find(g => (g.home === teamId || g.away === teamId) && g.score);
+  const st = lg.stats['me'];
+  const line = st?.gp ? `${(st.pts / st.gp).toFixed(1)} pts · ${(st.reb / st.gp).toFixed(1)} reb · ${(st.ast / st.gp).toFixed(1)} ast · ${(st.min / st.gp).toFixed(0)} min` : 'No games yet';
+  return (
+    <section className="section">
+      {panel}
+      {lg.phase === 'done' && lg.champ && <Champ lg={lg} />}
+      <div className="card col">
+        <div className="teamline"><span className="dot" style={{ background: t.color }} /><b>{t.name}</b><span className="dim">{r.w}-{r.l} · {rank}{['th', 'st', 'nd', 'rd'][rank % 10 < 4 && Math.floor(rank / 10) !== 1 ? rank % 10 : 0]} in {conf.name}</span></div>
+        {mineToday.length ? mineToday.map(item => <GameItem key={item.game.id} s={S} item={item} />)
+          : lg.phase !== 'done' && <small className="dim">No game today.</small>}
+        {recent && !mineToday.some(x => x.game === recent) && <><small className="dim">Last game</small><GameRow lg={lg} g={recent} mine action={<button onClick={() => S.openBox(recent)}>Box</button>} /></>}
+      </div>
+      <button className="card pick" onClick={() => go('player')}>
+        <div className="teamline"><span className="ovrchip">{ovr(c.player)}</span><b>{c.player.name}</b><span className="dim">Morale {Math.round(c.morale ?? 60)} · Trust {Math.round(c.trust ?? 50)}</span></div>
+        <small>{line}{c.dev.injury ? ` · Injured (${c.dev.injury.name})` : ''}</small>
+      </button>
+      <h2>News</h2>
+      <ul className="news">{c.news.slice(0, 12).map((n, i) => <li key={i}>{n}</li>)}</ul>
+    </section>
+  );
+}
+
+function RetiredHome({ c }: { c: Career }) {
+  const all = careerTotals(c), pro = careerTotals(c, 'pro');
+  return (
+    <section className="section">
+      <div className="champ">{pro.seasons} pro seasons · {pro.pts.toFixed(1)} PPG · {all.titles} title{all.titles === 1 ? '' : 's'}{c.player.hof ? ' · Hall of Fame' : ''}</div>
+      {c.earnings > 0 && <p className="dim">Career earnings {money(c.earnings)}</p>}
+      <h2>News</h2>
+      <ul className="news">{c.news.slice(0, 12).map((n, i) => <li key={i}>{n}</li>)}</ul>
+    </section>
   );
 }

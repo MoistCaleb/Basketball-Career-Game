@@ -1,5 +1,6 @@
 import { careerTotals, contractLabel, gamesPerWeek, requestTrade, scoutGrade, type Career } from '../career/career';
 import { HONOR } from '../world/awards';
+import { money } from '../world/finance';
 import { coachStyle } from '../world/world';
 import { curveHint, FOCUS_LABEL, injuryGames, INTENSITY, practiceShare, SCHOOL, type Focus, type Intensity, type School } from '../career/dev';
 import { GROUPS } from '../career/career';
@@ -28,7 +29,9 @@ export function Ratings({ p, gains }: { p: Player; gains?: Partial<Record<Rating
   );
 }
 
-export function PlayerCard({ c, onChange }: { c: Career; onChange: () => void }) {
+export type PlayerSub = 'overview' | 'training' | 'ratings' | 'career';
+export function PlayerCard({ c, onChange, view = 'overview', setView }: { c: Career; onChange: () => void; view?: PlayerSub; setView?: (v: PlayerSub) => void }) {
+  const show = (v: PlayerSub) => !setView || view === v;
   const d = c.dev;
   const p = c.player, s = c.league.stats['me'];
   const t = careerTotals(c);
@@ -38,6 +41,8 @@ export function PlayerCard({ c, onChange }: { c: Career; onChange: () => void })
         <div className="ovr"><b>{ovr(p)}</b><small>OVR</small></div>
         <div><h2>#{p.num} {p.name}</h2><small>{p.pos} · {ft(p.height)} · Age {p.age} · Potential {scoutGrade(c)} · {curveHint(d, p.age)}</small></div>
       </div>
+      {setView && <div className="seg">{(['overview', 'training', 'ratings', 'career'] as PlayerSub[]).map(k => <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{k[0].toUpperCase() + k.slice(1)}</button>)}</div>}
+      {show('overview') && <>
       <div className="statrow">
         {[['GP', s?.gp ?? 0], ['MIN', s ? (s.min / s.gp).toFixed(1) : '–'], ['PTS', s ? (s.pts / s.gp).toFixed(1) : '–'], ['REB', s ? (s.reb / s.gp).toFixed(1) : '–'], ['AST', s ? (s.ast / s.gp).toFixed(1) : '–'], ['FG%', s?.fga ? ((s.fgm / s.fga) * 100).toFixed(0) : '–'], ['3P%', s?.tpa ? ((s.tpm / s.tpa) * 100).toFixed(0) : '–']].map(([k, v]) => (
           <div key={k as string}><small>{k}</small><b>{v}</b></div>
@@ -65,8 +70,9 @@ export function PlayerCard({ c, onChange }: { c: Career; onChange: () => void })
       {(p.aw?.length ?? 0) > 0 && (
         <div className="chips picks">{Object.entries((p.aw ?? []).reduce<Record<string, number>>((a, [, k]) => ((a[k] = (a[k] ?? 0) + 1), a), {})).map(([k, n]) => <span key={k} className="via">{n > 1 ? `${n}× ` : ''}{HONOR[k]}</span>)}</div>
       )}
-      {d.injury && <div className="inj">Injured: {d.injury.name} · out about {injuryGames(d.injury, gamesPerWeek(c.level))} more game{injuryGames(d.injury, gamesPerWeek(c.level)) === 1 ? '' : 's'}</div>}
-      {c.step !== 'retired' && (
+      </>}
+      {show('overview') && d.injury && <div className="inj">Injured: {d.injury.name} · out about {injuryGames(d.injury, gamesPerWeek(c.level))} more game{injuryGames(d.injury, gamesPerWeek(c.level)) === 1 ? '' : 's'}</div>}
+      {show('training') && c.step !== 'retired' && (
         <div className="train">
           <h3>Training <small>{Math.round(practiceShare(c.level, d.school) * 100)}% of practice time on skills{c.level !== 'pro' ? `, ${Math.round((1 - practiceShare(c.level, d.school)) * 100)}% on school` : ''}</small></h3>
           <div className="seg">{(Object.keys(INTENSITY) as Intensity[]).map(k => (
@@ -87,9 +93,11 @@ export function PlayerCard({ c, onChange }: { c: Career; onChange: () => void })
           )}
         </div>
       )}
-      <h3>Ratings <small>changes this season shown beside each rating</small></h3>
-      <Ratings p={p} gains={d.gains} />
-      {c.history.length > 0 && (
+      {show('ratings') && <><h3>Ratings <small>changes this season shown beside each rating</small></h3>
+      <Ratings p={p} gains={d.gains} /></>}
+      {show('career') && c.earnings > 0 && <p className="dim">Career earnings {money(c.earnings)}</p>}
+      {show('career') && c.history.length === 0 && <p className="dim">Your season lines show up here after your first season.</p>}
+      {show('career') && c.history.length > 0 && (
         <>
           <h3>Career <small>{t.gp} games · {t.pts.toFixed(1)} pts · {t.reb.toFixed(1)} reb · {t.ast.toFixed(1)} ast{t.titles ? ` · ${t.titles} title${t.titles > 1 ? 's' : ''}` : ''}</small></h3>
           <div className="scroll">
@@ -103,7 +111,6 @@ export function PlayerCard({ c, onChange }: { c: Career; onChange: () => void })
           </div>
         </>
       )}
-      {c.news.length > 0 && <ul className="news">{c.news.slice(0, 6).map((n, i) => <li key={i}>{n}</li>)}</ul>}
     </section>
   );
 }

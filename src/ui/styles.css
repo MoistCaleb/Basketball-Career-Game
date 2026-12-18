@@ -198,3 +198,36 @@ button.linkbtn { background: none; border: 0; padding: 0; color: var(--text); te
 .chk input { width: 18px; height: 18px; accent-color: var(--accent); }
 .ext { border-color: #7fd99a; }
 button.on { border-color: var(--accent); color: var(--accent); }
+
+/* ---------- App shell: header + sim bar on top, sections, bottom nav ---------- */
+.shell { max-width: 760px; margin: 0 auto; min-height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; padding: 0 16px calc(84px + env(safe-area-inset-bottom)); }
+.shell.solo { padding-bottom: 32px; }
+.top { position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 0 8px; background: var(--bg); }
+.top h1 { font-size: 20px; line-height: 1.2; }
+.top small { color: var(--dim); font-size: 12px; }
+.simbar { position: sticky; top: 60px; z-index: 4; display: flex; gap: 6px; padding: 0 0 8px; background: var(--bg); }
+.simbar button { flex: 1; padding: 9px 6px; white-space: nowrap; }
+.content { display: grid; gap: 12px; min-width: 0; }
+.section { display: grid; gap: 12px; min-width: 0; }
+.section > h2, .menu h2 { font-size: 13px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; margin-top: 4px; }
+.bnav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; justify-content: center; background: rgba(15, 17, 21, .96); backdrop-filter: blur(8px); border-top: 1px solid var(--line); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
+.bnav button { position: relative; flex: 1; max-width: 140px; display: grid; justify-items: center; gap: 2px; background: none; border: 0; padding: 6px 0; color: var(--dim); font-size: 11px; }
+.bnav svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.bnav button.on { color: var(--accent); }
+.badge { position: absolute; top: 4px; right: calc(50% - 18px); width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+/* inner (unfolded) display: navigation becomes a left rail */
+@media (min-width: 760px) {
+  .shell { max-width: 1100px; padding: 0 24px 32px 112px; }
+  .shell.solo { padding-left: 24px; max-width: 760px; }
+  .bnav { top: 0; right: auto; width: 88px; flex-direction: column; justify-content: flex-start; gap: 4px; border-top: 0; border-right: 1px solid var(--line); padding: calc(16px + env(safe-area-inset-top)) 6px; }
+  .bnav button { flex: 0; padding: 10px 0; font-size: 12px; }
+  .simbar button { flex: 0 0 auto; padding: 9px 16px; }
+}
+.teamline { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.teamline .dot { margin: 0 2px 0 0; }
+.teamline .dim { font-size: 13px; }
+.ovrchip { display: inline-grid; place-items: center; min-width: 30px; height: 24px; padding: 0 6px; border-radius: 6px; background: var(--accent); color: #111; font-weight: 800; font-size: 13px; }
+.card.pick.hero { border-color: var(--accent); background: linear-gradient(0deg, rgba(255, 138, 42, .08), rgba(255, 138, 42, .08)), var(--card); }
+.card.pick.hero b { font-size: 16px; }
+.card.pick.danger b { color: #ff8f8f; font-weight: 500; }
+.filebtn.card { display: grid; gap: 2px; padding: 12px; border-radius: 12px; }

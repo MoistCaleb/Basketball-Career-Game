@@ -24,6 +24,7 @@ export default function App() {
   const [screen, setScreen] = useState<'menu' | 'league' | 'lab' | 'create' | 'career'>(() => (loadCareer() ? 'career' : 'menu'));
   const [confirm, setConfirm] = useState<Level | null>(null);
   const [msg, setMsg] = useState('');
+  const [delC, setDelC] = useState(false), [delL, setDelL] = useState(false);
   if (screen === 'league' && lg) return <LeagueView key={lg.seed} lg={lg} onMenu={() => setScreen('menu')} />;
   if (screen === 'lab') return <SimLab onBack={() => setScreen('menu')} />;
   if (screen === 'career' && career) return <CareerView key={career.seed} c={career} onMenu={() => setScreen('menu')} />;
@@ -33,35 +34,46 @@ export default function App() {
     const n = newLeague(l); save(n); setLg(n); setConfirm(null); setScreen('league');
   };
   return (
-    <main className="lab menu">
-      <h1>Basketball Career</h1>
-      {career && <button className="primary big" onClick={() => setScreen('career')}>Continue career · {career.player.name}</button>}
-      <button className={career ? 'card pick' : 'primary big'} onClick={() => setScreen('create')}>
-        <b>New career</b>{career && <small>Starting one replaces your current career</small>}
-      </button>
-      <h2>Quick league</h2>
-      {lg && <button className="card pick" onClick={() => setScreen('league')}><b>Continue {LEVEL_NAME[lg.level]} league</b></button>}
-      {LEVELS.map(l => (
-        <button key={l} className="card pick" onClick={() => start(l)}>
-          <b>{LEVEL_NAME[l]}</b><small>{confirm === l ? 'Tap again to replace your current league' : FORMAT[l]}</small>
+    <main className="shell solo menu">
+      <header className="top"><div><h1>Basketball Career</h1><small>High school to the Hall of Fame</small></div></header>
+
+      <h2>Career</h2>
+      <div className="list">
+        {career && (
+          <button className="card pick hero" onClick={() => setScreen('career')}>
+            <b>Continue · {career.player.name}</b>
+            <small>{career.step === 'retired' ? 'Retired' : `${LEVEL_NAME[career.level]} · Year ${career.world.year}`} · {ovr(career.player)} OVR</small>
+          </button>
+        )}
+        <button className={career ? 'card pick' : 'card pick hero'} onClick={() => setScreen('create')}>
+          <b>New career</b><small>{career ? 'Replaces your current career' : 'Create a player and start as a high school freshman'}</small>
         </button>
-      ))}
-      <h2>Backup</h2>
-      <div className="actions">
-        {career && <button onClick={() => exportSave(career, setMsg)}>Export career</button>}
-        <label className="filebtn">Import career<input type="file" accept=".json,application/json,text/plain" onChange={async e => {
+      </div>
+
+      <h2>Quick play</h2>
+      <div className="list">
+        {lg && <button className="card pick" onClick={() => setScreen('league')}><b>Continue {LEVEL_NAME[lg.level]} league</b><small>Season {lg.year}</small></button>}
+        {LEVELS.map(l => (
+          <button key={l} className="card pick" onClick={() => start(l)}>
+            <b>New {LEVEL_NAME[l].toLowerCase()} league</b><small>{confirm === l ? 'Tap again to replace your current league' : FORMAT[l]}</small>
+          </button>
+        ))}
+        <button className="card pick" onClick={() => setScreen('lab')}><b>Sim Lab</b><small>Play or watch a single game</small></button>
+      </div>
+
+      <h2>Save data</h2>
+      <div className="list">
+        {career && <button className="card pick" onClick={() => exportSave(career, setMsg)}><b>Export career</b><small>Save a backup file</small></button>}
+        <label className="card pick filebtn"><b>Import career</b><small>Load a backup file</small><input type="file" accept=".json,application/json,text/plain" onChange={async e => {
           const f = e.target.files?.[0]; e.target.value = '';
           if (!f) return;
           const c = parseCareer(await f.text());
           if (!c) { setMsg('That file is not a career save.'); return; }
           saveCareer(c); setCareer(c); setMsg(`Imported ${c.player.name}.`);
         }} /></label>
-      </div>
-      {msg && <p className="dim">{msg}</p>}
-      <div className="actions">
-        <button className="ghost" onClick={() => setScreen('lab')}>Sim Lab</button>
-        {lg && <button className="ghost" onClick={() => { clearSave(); setLg(null); }}>Delete league</button>}
-        {career && <button className="ghost" onClick={() => { clearCareer(); setCareer(null); }}>Delete career</button>}
+        {msg && <p className="dim">{msg}</p>}
+        {career && <button className="card pick danger" onClick={() => { if (!delC) { setDelC(true); return; } clearCareer(); setCareer(null); setDelC(false); }}><b>{delC ? 'Tap again to delete your career' : 'Delete career'}</b></button>}
+        {lg && <button className="card pick danger" onClick={() => { if (!delL) { setDelL(true); return; } clearSave(); setLg(null); setDelL(false); }}><b>{delL ? 'Tap again to delete the league' : 'Delete quick league'}</b></button>}
       </div>
     </main>
   );
