@@ -127,7 +127,7 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
 
   if (S.overlay) return S.overlay;
   let body: React.ReactNode;
-  if (sec === 'player') body = <PlayerCard c={c} view={psub} setView={setPsub} onChange={() => { saveCareer(c); setV(v => v + 1); }} />;
+  if (sec === 'player') body = <PlayerCard c={c} view={psub} setView={setPsub} onPlayer={openPlayer} onChange={() => { saveCareer(c); setV(v => v + 1); }} />;
   else if (sec === 'season' && !retired) body = <SeasonTab s={S} sub={ssub} setSub={setSsub} onPlayer={openPlayer} />;
   else if (sec === 'life') body = <LifeView c={c} onChange={() => { saveCareer(c); setV(v => v + 1); }} />;
   else if (sec === 'league') body = <WorldView w={c.world} myTeam={c.player.team ?? undefined} level={c.level} live={c.league} nav={lnav} setNav={setLnav} />;

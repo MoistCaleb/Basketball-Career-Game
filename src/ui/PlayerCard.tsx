@@ -1,3 +1,4 @@
+import { AdvTable, Similar } from './Advanced';
 import { careerHighs, careerTotals, contractLabel, gamesPerWeek, requestTrade, scoutGrade, type Career } from '../career/career';
 import { HONOR } from '../world/awards';
 import { money } from '../world/finance';
@@ -30,7 +31,7 @@ export function Ratings({ p, gains }: { p: Player; gains?: Partial<Record<Rating
 }
 
 export type PlayerSub = 'overview' | 'training' | 'ratings' | 'log' | 'career';
-export function PlayerCard({ c, onChange, view = 'overview', setView }: { c: Career; onChange: () => void; view?: PlayerSub; setView?: (v: PlayerSub) => void }) {
+export function PlayerCard({ c, onChange, view = 'overview', setView, onPlayer }: { c: Career; onChange: () => void; view?: PlayerSub; setView?: (v: PlayerSub) => void; onPlayer?: (id: string) => void }) {
   const show = (v: PlayerSub) => !setView || view === v;
   const d = c.dev;
   const p = c.player, s = c.league.stats['me'];
@@ -110,6 +111,8 @@ export function PlayerCard({ c, onChange, view = 'overview', setView }: { c: Car
               ))}</tbody>
             </table>
           </div>
+          <AdvTable p={c.world.players.me ?? c.player} />
+          {onPlayer && <Similar w={c.world} p={c.world.players.me ?? c.player} onPlayer={onPlayer} />}
         </>
       )}
     </section>

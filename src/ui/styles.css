@@ -246,3 +246,6 @@ button.on { border-color: var(--accent); color: var(--accent); }
 .card.sel { border-color: var(--accent); }
 .neg { color: #ff8f8f; }
 .news li.neg { color: #ff8f8f; }
+.search { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; }
+.linkbtn.fill { text-align: left; }
+.hist.cmp td, .hist.cmp th { text-align: center; } .hist.cmp td.name, .hist.cmp th.name { text-align: right; }

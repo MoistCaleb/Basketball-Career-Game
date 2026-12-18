@@ -8,6 +8,7 @@ import { careerLeaders, HONOR, honorCount, STAT_LABEL } from '../world/awards';
 import { coachStyle, depth, historyLines, payroll, teamRating, type World, type WPlayer, type WTeam } from '../world/world';
 import { Ratings } from './PlayerCard';
 import { ProspectsView } from './ProspectsView';
+import { AdvTable, Similar } from './Advanced';
 import { NATIONS, nationOf } from '../world/events';
 import type { League } from '../league/league';
 
@@ -30,7 +31,7 @@ export function WorldView({ w, myTeam, level, live, nav: navIn, setNav: setNavIn
   const setTeamId = (id: string | null) => (id ? go({ teamId: id, pid: null }, true) : setNav(nav.from ?? { ...nav, teamId: null }));
   const setPid = (id: string | null) => (id ? go({ pid: id }, true) : setNav(nav.from ?? { ...nav, pid: null }));
 
-  if (pid && w.players[pid]) return <PlayerPage w={w} p={w.players[pid]} onBack={() => setPid(null)} onTeam={id => setNav({ sub: 'teams', lv: w.players[pid].lv ?? lv, teamId: id, pid: null, from: nav })} />;
+  if (pid && w.players[pid]) return <PlayerPage key={pid} w={w} p={w.players[pid]} onPlayer={setPid} onBack={() => setPid(null)} onTeam={id => setNav({ sub: 'teams', lv: w.players[pid].lv ?? lv, teamId: id, pid: null, from: nav })} />;
   const t = teamId ? Object.values(w.teams).flat().find(x => x.id === teamId) : null;
 
   return (
@@ -119,7 +120,7 @@ function Roster({ w, ps, pro, onPlayer, starters }: { w: World; ps: WPlayer[]; p
   );
 }
 
-function PlayerPage({ w, p, onBack, onTeam }: { w: World; p: WPlayer; onBack: () => void; onTeam: (id: string) => void }) {
+function PlayerPage({ w, p, onBack, onTeam, onPlayer }: { w: World; p: WPlayer; onBack: () => void; onTeam: (id: string) => void; onPlayer: (id: string) => void }) {
   const t = p.team ? Object.values(w.teams).flat().find(x => x.id === p.team) : undefined;
   const h = historyLines(p);
   const drafted = p.dr ? (p.dr[1] ? `Drafted Y${p.dr[0]} · pick ${p.dr[1]}` : `Undrafted Y${p.dr[0]}`) : '';
@@ -154,8 +155,10 @@ function PlayerPage({ w, p, onBack, onTeam }: { w: World; p: WPlayer; onBack: ()
           </table>
         </div>
       ) : <p className="dim">No seasons played yet.</p>}
+      <AdvTable p={p} />
       <h3>Ratings</h3>
       <Ratings p={p} />
+      <Similar w={w} p={p} onPlayer={onPlayer} />
     </section>
   );
 }
