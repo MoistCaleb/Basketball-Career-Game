@@ -205,7 +205,7 @@ export function forceTrade(w: World, rng: Rng, id: string, lg?: League): WTeam |
 /** A trade the user's front office proposes. Asset keys: player ids, or `pick:y:r:orig`. */
 export const pickKey = (p: Pick) => `pick:${p.y}:${p.r}:${p.orig}`;
 const assetOf = (w: World, k: string): Asset | undefined => (k.startsWith('pick:') ? w.picks?.find(p => pickKey(p) === k) : w.players[k]);
-export function evalTrade(w: World, mine: WTeam, other: WTeam, give: string[], get: string[]) {
+export function evalTrade(w: World, mine: WTeam, other: WTeam, give: string[], get: string[], need = 6) {
   ensurePicks(w);
   const g = give.map(k => assetOf(w, k)).filter(Boolean) as Asset[], r = get.map(k => assetOf(w, k)).filter(Boolean) as Asset[];
   const mode = teamModes(w).get(other.id) ?? 'middle';
@@ -218,11 +218,11 @@ export function evalTrade(w: World, mine: WTeam, other: WTeam, give: string[], g
     : !capOk(w, mine, gp, rp) ? 'Your side breaks the cap: match salaries within 125%.'
     : !capOk(w, other, rp, gp) ? `The ${other.name} can't take on that salary.`
     : other.roster.length - rp.length + gp.length > 15 ? `The ${other.name} don't have roster room.`
-    : gain < 6 ? `The ${other.name} say no. ${gain < -60 ? 'Not close.' : 'They want a little more.'}` : '';
+    : gain < need ? `The ${other.name} say no. ${gain < -60 ? 'Not close.' : 'They want a little more.'}` : '';
   return { ok: !why, why: why || `The ${other.name} accept.`, gain, mode };
 }
-export function execTrade(w: World, mine: WTeam, other: WTeam, give: string[], get: string[], lg?: League) {
-  const e = evalTrade(w, mine, other, give, get);
+export function execTrade(w: World, mine: WTeam, other: WTeam, give: string[], get: string[], lg?: League, need = 6) {
+  const e = evalTrade(w, mine, other, give, get, need);
   if (!e.ok) return e;
   const name = (ks: string[]) => ks.map(k => { const a = assetOf(w, k)!; return isPick(a) ? pickLabel(w, a) : a.name; }).join(' and ');
   w.log.unshift([w.year, `Trade: ${mine.name} get ${name(get)} from ${other.name} for ${name(give)}.`]);

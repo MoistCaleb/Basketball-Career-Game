@@ -79,7 +79,9 @@ button:disabled { opacity: .5; }
 .gteams > div { display: flex; align-items: center; gap: 2px; color: var(--dim); white-space: nowrap; overflow: hidden; }
 .gteams > div.w { color: var(--text); font-weight: 600; }
 .gteams small { margin-left: 6px; color: var(--dim); font-weight: 400; }
-.gteams b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.gteams b { margin-left: auto; padding-left: 8px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.gteams .tn { overflow: hidden; text-overflow: ellipsis; min-width: 0; margin-left: 4px; }
+.gteams small { flex-shrink: 0; }
 .dim { color: var(--dim); }
 .stand { display: grid; gap: 16px; overflow-x: auto; }
 .stand table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -300,3 +302,4 @@ button.on { border-color: var(--accent); color: var(--accent); }
 }
 .col { display: grid; gap: 6px; }
 .wideoff { display: grid; gap: 12px; min-width: 0; }
+.card > .linkbtn.fill { text-decoration: none; color: var(--text); padding: 0; } .card > .linkbtn.fill small { color: var(--dim); }

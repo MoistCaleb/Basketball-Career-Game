@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Career } from '../career/career';
+import { TRADE_NEED, type Career } from '../career/career';
 import { capRoom, coachCandidates, faTerms, hireCoach, jobTeam, moveInRotation, ROLE, setStyle, signFa, waive } from '../career/job';
 import { ovr } from '../sim/generate';
 import { money } from '../world/finance';
@@ -100,7 +100,8 @@ function TradeDesk({ c, onDone }: { c: Career; onDone: (m: string) => void }) {
     ...(w.picks ?? []).filter(p => p.own === tm.id).map(p => ({ k: pickKey(p), label: pickLabel(w, p), sub: 'Draft pick' })),
   ];
   const tog = (l: string[], set: (x: string[]) => void, k: string) => set(l.includes(k) ? l.filter(x => x !== k) : [...l, k]);
-  const e = give.length && get.length ? evalTrade(w, t, o, give, get) : null;
+  const need = TRADE_NEED[c.diff?.trade ?? 'normal'];
+  const e = give.length && get.length ? evalTrade(w, t, o, give, get, need) : null;
   const col = (tm: typeof t, l: string[], set: (x: string[]) => void) => (
     <div className="list">{assets(tm).map(a => (
       <label key={a.k} className={`grow chkrow${l.includes(a.k) ? ' on' : ''}`}><input type="checkbox" checked={l.includes(a.k)} onChange={() => tog(l, set, a.k)} /><div className="fill"><b>{a.label}</b><small>{a.sub}</small></div></label>
@@ -109,7 +110,7 @@ function TradeDesk({ c, onDone }: { c: Career; onDone: (m: string) => void }) {
   return (
     <>
       <select className="search" value={oid} onChange={e => { setOid(e.target.value); setGet([]); }}>{others.map(x => <option key={x.id} value={x.id}>{x.name} ({x.mode ?? 'middle'})</option>)}</select>
-      {e && <div className={`card col${e.ok ? ' sel' : ''}`}><b>{e.why}</b>{e.ok && <button className="primary" onClick={() => { const r = execTrade(w, t, o, give, get, c.step === 'job' ? c.league : undefined); setGive([]); setGet([]); onDone(r.why); }}>Make the trade</button>}</div>}
+      {e && <div className={`card col${e.ok ? ' sel' : ''}`}><b>{e.why}</b>{e.ok && <button className="primary" onClick={() => { const r = execTrade(w, t, o, give, get, c.step === 'job' ? c.league : undefined, need); setGive([]); setGet([]); onDone(r.why); }}>Make the trade</button>}</div>}
       <div className="cols2"><div><h3>You send</h3>{col(t, give, setGive)}</div><div><h3>You get</h3>{col(o, get, setGet)}</div></div>
     </>
   );

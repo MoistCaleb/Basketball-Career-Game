@@ -140,8 +140,8 @@ export function GameRow({ lg, g, action, note, mine }: { lg: League; g: Game; ac
   return (
     <div className={mine ? 'grow mine' : 'grow'}>
       <div className="gteams">
-        <div className={won(1) ? 'w' : ''}><span className="dot" style={{ background: a.color }} />{a.name} <small>{rec(a.id)}</small><b>{g.score?.[1] ?? ''}</b></div>
-        <div className={won(0) ? 'w' : ''}><span className="dot" style={{ background: h.color }} />{h.name} <small>{rec(h.id)}</small><b>{g.score?.[0] ?? ''}</b></div>
+        <div className={won(1) ? 'w' : ''}><span className="dot" style={{ background: a.color }} /><span className="tn">{a.name}</span><small>{rec(a.id)}</small><b>{g.score?.[1] ?? ''}</b></div>
+        <div className={won(0) ? 'w' : ''}><span className="dot" style={{ background: h.color }} /><span className="tn">{h.name}</span><small>{rec(h.id)}</small><b>{g.score?.[0] ?? ''}</b></div>
         {(note || g.ot) && <small className="dim">{[g.ot && 'OT', note].filter(Boolean).join(' · ')}</small>}
       </div>
       {action}

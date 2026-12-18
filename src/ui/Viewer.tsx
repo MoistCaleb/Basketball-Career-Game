@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { getSettings } from '../settings';
 import { boxFromEvents } from '../sim/box';
 import { buildReplay, clockAt, sampleReplay, shotClockAt } from '../sim/playback';
 import type { GameResult } from '../sim/types';
@@ -15,7 +16,7 @@ export function Viewer({ game, onExit }: { game: GameResult; onExit: () => void 
   const nums = useMemo(() => new Map([...game.teams[0].players, ...game.teams[1].players].map(p => [p.id, p.num])), [game]);
   const cv = useRef<HTMLCanvasElement>(null);
   const vt = useRef(0);
-  const [speed, setSpeed] = useState(4);
+  const [speed, setSpeed] = useState(() => getSettings().speed);
   const [playing, setPlaying] = useState(true);
   const [ev, setEv] = useState(0);
   const [gt, setGt] = useState(0);

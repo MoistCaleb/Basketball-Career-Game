@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { clearSave, LEVEL_NAME, load, newLeague, save, type League } from '../league/league';
 import { CONFIGS, simulateGame } from '../sim/engine';
 import { genTeam, ovr } from '../sim/generate';
@@ -8,7 +8,9 @@ import { BoxScore } from './BoxScore';
 import { LeagueView } from './LeagueView';
 import { CareerView } from './CareerView';
 import { CreatePlayer } from './CreatePlayer';
-import { clearCareer, loadCareer, parseCareer, saveCareer, serializeCareer, type Career } from '../career/career';
+import { loadCareer, parseCareer, saveCareer, serializeCareer, PROG, TRADE_NEED, type Career, type Difficulty } from '../career/career';
+import { deleteSlot, listSlots, MAX_SLOTS, newSlotId } from '../career/store';
+import { getSettings, setSettings } from '../settings';
 import { Viewer } from './Viewer';
 
 const LEVELS: Level[] = ['hs', 'college', 'pro'];
@@ -20,15 +22,21 @@ const FORMAT: Record<Level, string> = {
 
 export default function App() {
   const [lg, setLg] = useState<League | null>(() => load());
-  const [career, setCareer] = useState<Career | null>(() => loadCareer());
-  const [screen, setScreen] = useState<'menu' | 'league' | 'lab' | 'create' | 'career'>(() => (loadCareer() ? 'career' : 'menu'));
+  const [career, setCareer] = useState<Career | null>(null);
+  const [screen, setScreen] = useState<'menu' | 'league' | 'lab' | 'create' | 'career' | 'settings' | 'loading'>('loading');
+  const [slots, setSlots] = useState(listSlots);
+  const [delS, setDelS] = useState<string | null>(null);
+  useEffect(() => { loadCareer().then(c => { setCareer(c); setSlots(listSlots()); setScreen(c ? 'career' : 'menu'); }); }, []);
+  const open = async (id: string) => { const c = await loadCareer(id); if (c) { saveCareer(c); setCareer(c); setScreen('career'); } else setMsg('That save could not be loaded.'); };
   const [confirm, setConfirm] = useState<Level | null>(null);
   const [msg, setMsg] = useState('');
-  const [delC, setDelC] = useState(false), [delL, setDelL] = useState(false);
+  const [delL, setDelL] = useState(false);
   if (screen === 'league' && lg) return <LeagueView key={lg.seed} lg={lg} onMenu={() => setScreen('menu')} />;
   if (screen === 'lab') return <SimLab onBack={() => setScreen('menu')} />;
-  if (screen === 'career' && career) return <CareerView key={career.seed} c={career} onMenu={() => setScreen('menu')} />;
-  if (screen === 'create') return <CreatePlayer onBack={() => setScreen('menu')} onDone={c => { saveCareer(c); setCareer(c); setScreen('career'); }} />;
+  if (screen === 'loading') return <main className="shell solo menu"><p className="dim">Loading…</p></main>;
+  if (screen === 'career' && career) return <CareerView key={career.slot ?? career.seed} c={career} onMenu={() => { setSlots(listSlots()); setScreen('menu'); }} />;
+  if (screen === 'create') return <CreatePlayer onBack={() => setScreen('menu')} onDone={c => { c.slot = newSlotId(); saveCareer(c); setCareer(c); setSlots(listSlots()); setScreen('career'); }} />;
+  if (screen === 'settings') return <SettingsView career={career} onBack={() => setScreen('menu')} />;
   const start = (l: Level) => {
     if (lg && confirm !== l) { setConfirm(l); return; } // second tap confirms replacing the save
     const n = newLeague(l); save(n); setLg(n); setConfirm(null); setScreen('league');
@@ -37,17 +45,17 @@ export default function App() {
     <main className="shell solo menu">
       <header className="top"><div><h1>Basketball Career</h1><small>High school to the Hall of Fame</small></div></header>
 
-      <h2>Career</h2>
+      <h2>Careers <small className="dim">{slots.length}/{MAX_SLOTS}</small></h2>
       <div className="list">
-        {career && (
-          <button className="card pick hero" onClick={() => setScreen('career')}>
-            <b>Continue · {career.player.name}</b>
-            <small>{career.step === 'retired' ? 'Retired' : `${LEVEL_NAME[career.level]} · Year ${career.world.year}`} · {ovr(career.player)} OVR</small>
-          </button>
-        )}
-        <button className={career ? 'card pick' : 'card pick hero'} onClick={() => setScreen('create')}>
-          <b>New career</b><small>{career ? 'Replaces your current career' : 'Create a player and start as a high school freshman'}</small>
-        </button>
+        {slots.map(m => (
+          <div key={m.id} className={`card${career?.slot === m.id ? ' sel' : ''}`}>
+            <button className="fill linkbtn" onClick={() => open(m.id)}><b>{career?.slot === m.id ? 'Continue · ' : ''}{m.name}</b><small>{m.sub} · {m.ovr} OVR</small></button>
+            <button className={delS === m.id ? 'danger' : 'ghost'} onClick={async () => { if (delS !== m.id) { setDelS(m.id); return; } await deleteSlot(m.id); if (career?.slot === m.id) setCareer(null); setSlots(listSlots()); setDelS(null); }}>{delS === m.id ? 'Delete?' : '✕'}</button>
+          </div>
+        ))}
+        {slots.length < MAX_SLOTS ? <button className={slots.length ? 'card pick' : 'card pick hero'} onClick={() => setScreen('create')}>
+          <b>New career</b><small>Create a player and start as a high school freshman</small>
+        </button> : <p className="dim">All {MAX_SLOTS} slots are full. Delete one to start another career.</p>}
       </div>
 
       <h2>Quick play</h2>
@@ -61,20 +69,47 @@ export default function App() {
         <button className="card pick" onClick={() => setScreen('lab')}><b>Sim Lab</b><small>Play or watch a single game</small></button>
       </div>
 
+      <h2>Settings</h2>
+      <div className="list"><button className="card pick" onClick={() => setScreen('settings')}><b>Settings</b><small>Watch speed, play-by-play, difficulty</small></button></div>
+
       <h2>Save data</h2>
       <div className="list">
-        {career && <button className="card pick" onClick={() => exportSave(career, setMsg)}><b>Export career</b><small>Save a backup file</small></button>}
+        {career && <button className="card pick" onClick={() => exportSave(career, setMsg)}><b>Export {career.player.name}</b><small>Save a backup file</small></button>}
         <label className="card pick filebtn"><b>Import career</b><small>Load a backup file</small><input type="file" accept=".json,application/json,text/plain" onChange={async e => {
           const f = e.target.files?.[0]; e.target.value = '';
           if (!f) return;
           const c = parseCareer(await f.text());
           if (!c) { setMsg('That file is not a career save.'); return; }
-          saveCareer(c); setCareer(c); setMsg(`Imported ${c.player.name}.`);
+          if (listSlots().length >= MAX_SLOTS) { setMsg('All slots are full. Delete a career first.'); return; }
+          c.slot = newSlotId(); saveCareer(c); setCareer(c); setSlots(listSlots()); setMsg(`Imported ${c.player.name}.`);
         }} /></label>
         {msg && <p className="dim">{msg}</p>}
-        {career && <button className="card pick danger" onClick={() => { if (!delC) { setDelC(true); return; } clearCareer(); setCareer(null); setDelC(false); }}><b>{delC ? 'Tap again to delete your career' : 'Delete career'}</b></button>}
         {lg && <button className="card pick danger" onClick={() => { if (!delL) { setDelL(true); return; } clearSave(); setLg(null); setDelL(false); }}><b>{delL ? 'Tap again to delete the league' : 'Delete quick league'}</b></button>}
       </div>
+    </main>
+  );
+}
+
+function SettingsView({ career, onBack }: { career: Career | null; onBack: () => void }) {
+  const [s, setS] = useState(getSettings);
+  const [, bump] = useState(0);
+  const upd = (x: Partial<typeof s>) => { setSettings(x); setS(getSettings()); };
+  const d: Difficulty = career?.diff ?? { prog: 'normal', trade: 'normal' };
+  const setD = (x: Partial<Difficulty>) => { if (!career) return; career.diff = { ...d, ...x }; saveCareer(career); bump(v => v + 1); };
+  const seg = <T extends string | number>(vals: T[], on: T, set: (v: T) => void, label: (v: T) => string = String) =>
+    <div className="seg">{vals.map(v => <button key={String(v)} className={v === on ? 'on' : ''} onClick={() => set(v)}>{label(v)}</button>)}</div>;
+  return (
+    <main className="shell solo menu">
+      <button className="ghost back" onClick={onBack}>‹ Menu</button>
+      <h1>Settings</h1>
+      <h2>Watching games</h2>
+      <div className="card col"><b>Default speed</b>{seg([2, 4, 8, 16], s.speed, v => upd({ speed: v }), v => `${v}x`)}</div>
+      <div className="card col"><b>Play-by-play feed</b><small className="dim">Text feed beside the court while you watch.</small>{seg(['on', 'off'], s.pbp ? 'on' : 'off', v => upd({ pbp: v === 'on' }), v => (v === 'on' ? 'On' : 'Off'))}</div>
+      <h2>Difficulty {career ? <small className="dim">· {career.player.name}</small> : null}</h2>
+      {career ? <>
+        <div className="card col"><b>Progression</b><small className="dim">How fast your player develops ({Math.round(PROG[d.prog] * 100)}% speed).</small>{seg(['easy', 'normal', 'hard'] as const, d.prog, v => setD({ prog: v }), v => v[0].toUpperCase() + v.slice(1))}</div>
+        <div className="card col"><b>Trade AI</b><small className="dim">How much other front offices demand in trades you propose (as a GM). {TRADE_NEED[d.trade] ? '' : 'Even swaps go through.'}</small>{seg(['soft', 'normal', 'tough'] as const, d.trade, v => setD({ trade: v }), v => v[0].toUpperCase() + v.slice(1))}</div>
+      </> : <p className="dim">Open a career to set its difficulty.</p>}
     </main>
   );
 }

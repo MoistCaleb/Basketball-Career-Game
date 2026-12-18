@@ -1,4 +1,9 @@
 import * as Life from './life';
+import * as Store from './store';
+/** Per-career difficulty: how fast you grow and how hard AI front offices bargain. */
+export interface Difficulty { prog: 'easy' | 'normal' | 'hard'; trade: 'soft' | 'normal' | 'tough' }
+export const PROG = { easy: 1.25, normal: 1, hard: 0.82 } as const;
+export const TRADE_NEED = { soft: 0, normal: 6, tough: 18 } as const;
 import * as J from './job';
 import { intlTournament, myIntl, summerLeague, INTL_EVERY, type SummerReport } from '../world/events';
 import { genPlayer, ovr } from '../sim/generate';
@@ -45,7 +50,7 @@ export interface Career {
   deadline?: number; allStar?: number;
   /** every game the user played, by season */ logs?: { season: number; lv: Level; team: string; rows: LogRow[] }[];
   combine?: Combine; workouts?: ReturnType<typeof workout>[]; wing?: number;
-  life?: Life.Life;
+  life?: Life.Life; slot?: string; diff?: Difficulty;
   job?: J.Job; jobOffers?: J.JobOffer[]; pastJobs?: J.Job[];
   /** summer league and international reports */ summer?: SummerReport[];
   /** 0-100 */ morale?: number; trust?: number; tradeReq?: boolean;
@@ -282,7 +287,7 @@ export function afterDay(c: Career, played: Game[]) {
   const s = lg.stats['me'];
   const before = ovr(c.player);
   const morale = c.morale ?? 60;
-  const news = dailyGrowth(c.player, c.dev, s && { gp: s.gp, min: s.min, pts: s.pts, reb: s.reb, ast: s.ast, stl: s.stl, blk: s.blk, tpm: s.tpm }, games, teamPlayed, rng, GPW[c.level], c.level, (0.85 + 0.3 * morale / 100) * Life.lifeDev(c.life), Life.lifeInj(c.life));
+  const news = dailyGrowth(c.player, c.dev, s && { gp: s.gp, min: s.min, pts: s.pts, reb: s.reb, ast: s.ast, stl: s.stl, blk: s.blk, tpm: s.tpm }, games, teamPlayed, rng, GPW[c.level], c.level, (0.85 + 0.3 * morale / 100) * Life.lifeDev(c.life) * PROG[c.diff?.prog ?? 'normal'], Life.lifeInj(c.life));
   if (teamPlayed && s?.gp) moraleTick(c, news);
   const l = lifeOf(c);
   while (lg.log && (l.seen ?? 0) < lg.log.length) Life.mediaGame(l, lg.log[l.seen = (l.seen ?? 0) + 1, l.seen - 1], c.season, s ? s.pts / Math.max(1, s.gp) : 0, c.level, marketNow(c), c.player.name, news);
@@ -559,7 +564,6 @@ export function careerTotals(c: Career, level?: Level) {
 
 export { standings, team };
 
-const KEY = 'bcg-career-v2';
 /** League rosters point at world players: store ids only. */
 export function serializeCareer(c: Career) {
   const lg = { ...c.league, teams: c.league.teams.map(t => ({ ...t, players: t.players.map(p => p.id) })) };
@@ -574,13 +578,21 @@ export function parseCareer(s: string): Career | null {
     return c;
   } catch { return null; }
 }
+export const slotMeta = (c: Career): Store.SlotMeta => ({ id: c.slot!, name: c.player.name, sub: `${stageLabel(c)} · Y${c.world.year}`, ovr: ovr(c.player), at: Date.now() });
 export function saveCareer(c: Career) {
-  try { localStorage.setItem(KEY, serializeCareer(c)); } catch (e) { console.warn('save failed', e); }
+  c.slot ??= Store.newSlotId();
+  Store.writeSlot(slotMeta(c), serializeCareer(c)).catch(e => console.warn('save failed', e));
 }
-export function loadCareer(): Career | null {
-  try { const s = localStorage.getItem(KEY); return s ? parseCareer(s) : null; } catch { return null; }
+export async function loadCareer(id = Store.activeSlot()): Promise<Career | null> {
+  await Store.migrateLegacy(d => { const c = parseCareer(d); if (!c) return null; c.slot = Store.newSlotId(); return slotMeta(c); });
+  id ??= Store.activeSlot();
+  if (!id) return null;
+  const s = await Store.readSlot(id);
+  const c = s ? parseCareer(s) : null;
+  if (c) c.slot = id;
+  return c;
 }
-export function clearCareer() { try { localStorage.removeItem(KEY); } catch { /* ignore */ } }
+export const clearCareer = (c: Career) => Store.deleteSlot(c.slot!);
 
 /** Best single games across the whole career. */
 export function careerHighs(c: Career) {
