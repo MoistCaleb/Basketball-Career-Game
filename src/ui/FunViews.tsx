@@ -105,3 +105,44 @@ export function Legacy({ c }: { c: Career }) {
     </div>
   );
 }
+
+/** Playoff series: where it stands and what's at stake tonight. */
+export function SeriesCard({ c, teamId }: { c: Career; teamId: string }) {
+  const lg = c.league;
+  if (lg.phase !== 'conf' && lg.phase !== 'playoffs') return null;
+  let found: { s: import('../league/league').Series; rd: string; br: string } | undefined;
+  for (const b of lg.brackets) b.rounds.forEach((r, i) => { for (const s of r) if (s.a === teamId || s.b === teamId) found = { s, rd: b.roundNames[i], br: b.name }; });
+  if (!found) return null;
+  const { s, rd } = found, mineA = s.a === teamId;
+  const w = mineA ? s.wa : s.wb, l = mineA ? s.wb : s.wa, oppId = mineA ? s.b : s.a;
+  const opp = lg.teams.find(t => t.id === oppId);
+  const over = Math.max(s.wa, s.wb) >= s.need;
+  const stake = over ? (w > l ? `Series won ${w}-${l}` : `Eliminated ${l}-${w}`)
+    : s.need === 1 ? 'Win or go home'
+    : w === s.need - 1 && l === s.need - 1 ? `Game ${2 * s.need - 1}. Everything on the line.`
+    : l === s.need - 1 ? 'Elimination game'
+    : w === s.need - 1 ? 'Close-out chance'
+    : w === l ? `Series tied ${w}-${l}` : w > l ? `You lead ${w}-${l}` : `You trail ${w}-${l}`;
+  const hot = !over && (l === s.need - 1 || w === s.need - 1);
+  return (
+    <div className={`card col${hot ? ' banner' : ''}`}>
+      <small className="dim">{rd}{s.need > 1 ? ` · best of ${2 * s.need - 1}` : ''}</small>
+      <div className="teamline"><b>vs {opp?.name ?? 'TBD'}</b>{!over && s.need > 1 && <span className="dim">Game {w + l + 1}</span>}</div>
+      <b style={{ color: hot ? '#ffc23d' : undefined }}>{stake}</b>
+    </div>
+  );
+}
+
+/** This week's power rankings: your spot and the top five. */
+export function PowerCard({ c, teamId }: { c: Career; teamId: string }) {
+  const pr = c.fun?.pr, lg = c.league;
+  if (!pr || lg.phase !== 'regular') return null;
+  const r = pr.ranks.indexOf(teamId) + 1, p = pr.prev ? pr.prev.indexOf(teamId) + 1 : 0;
+  const mv = p ? p - r : 0;
+  return (
+    <div className="card col">
+      <div className="teamline"><small className="dim">Power rankings</small><b style={{ marginLeft: 'auto' }}>#{r}</b>{mv !== 0 && <small style={{ color: mv > 0 ? '#40c86e' : '#ff5d5d' }}>{mv > 0 ? '▲' : '▼'}{Math.abs(mv)}</small>}</div>
+      <small className="dim">{pr.ranks.slice(0, 5).map((id, i) => `${i + 1}. ${lg.teams.find(t => t.id === id)?.abbr}`).join('  ')}</small>
+    </div>
+  );
+}

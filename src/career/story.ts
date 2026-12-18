@@ -18,7 +18,7 @@ export interface Story {
 export const newStory = (): Story => ({ chem: 55, h2h: [0, 0], gamesToEvent: 8, seenEvents: [], family: { kids: 0 }, invest: {}, jerseys: [], moments: [], ms: [] });
 
 /** What a choice does. */
-export interface Fx { chem?: number; trust?: number; morale?: number; fame?: number; cash?: number; iq?: number; mentor?: boolean; trade?: boolean; risk?: [number, string, Fx]; surgery?: boolean; rehab?: boolean }
+export interface Fx { chem?: number; trust?: number; morale?: number; fame?: number; cash?: number; iq?: number; mentor?: boolean; trade?: boolean; risk?: [number, string, Fx]; surgery?: boolean; rehab?: boolean; star?: boolean }
 export interface Choice { label: string; note: string; fx: Fx }
 export interface EventDef { id: string; lv?: ('hs' | 'college' | 'pro')[]; text: (a: string, b: string) => string; opts: Choice[] }
 
@@ -58,6 +58,19 @@ export const EVENTS: EventDef[] = [
   { id: 'trashtalk', text: a => `Your rival ${a} calls you overrated in an interview.`, opts: [
     { label: 'Fire back', note: 'The rivalry heats up.', fx: { fame: 3, morale: 2, trust: -1 } },
     { label: 'Let your game talk', note: 'Respect from the staff.', fx: { trust: 3 } }] },
+  { id: 'holdout', lv: ['pro'], text: () => 'Your agent says skipping practice would force the front office to talk money.', opts: [
+    { label: 'Hold out', note: 'The front office notices. So does the coach.', fx: { trust: -9, morale: 4, fame: 2, chem: -3 } },
+    { label: 'Stay professional', note: 'You show up and work.', fx: { trust: 4, chem: 2 } }] },
+  { id: 'superteam', lv: ['pro'], text: (a, b) => `Two stars around the league text you: team up with them next summer?`, opts: [
+    { label: 'Tell them you\'re listening', note: 'It leaks. Teammates feel it.', fx: { fame: 3, chem: -6, trust: -3 } },
+    { label: 'Shut it down: you\'re loyal', note: 'The locker room loves it.', fx: { chem: 6, trust: 4, morale: 2 } }] },
+  { id: 'coachbeef', text: () => 'The coach calls you out in front of the team after a lazy possession.', opts: [
+    { label: 'Own it', note: 'Accountability earns minutes.', fx: { trust: 6, morale: -2 } },
+    { label: 'Talk back', note: 'The room goes quiet.', fx: { trust: -9, morale: 3, chem: -2, fame: 1 } },
+    { label: 'Go over his head', note: 'The front office hears you out.', fx: { trust: -6, trade: true } }] },
+  { id: 'demand', lv: ['pro'], text: () => 'The front office asks what it would take to contend this year.', opts: [
+    { label: 'Get me a star', note: 'They make calls.', fx: { star: true, chem: -2 } },
+    { label: 'Trust the young guys', note: 'Your teammates hear about it.', fx: { chem: 6, morale: 1 } }] },
   { id: 'camp', lv: ['pro'], text: () => 'You\'re asked to host a youth camp in your hometown.', opts: [
     { label: 'Host it ($80K)', note: 'Goodwill and headlines.', fx: { cash: -80e3, fame: 3, morale: 3 } },
     { label: 'Not this year', note: 'You keep your summer.', fx: {} }] },

@@ -14,7 +14,7 @@ import type { Level, Player, Pos, RatingKey } from '../sim/types';
 import { LEVEL_NAME, rating as leagueRating, allStarDay, gamesPerTeam, teamDay, newLeague, seasonResult, simDay, type LogRow, standings, team, POSITIONS_ORDER, type Game, type League } from '../league/league';
 import { devBonus, teamYouth, genWorld, leagueFor, offseason as worldOffseason, playersOf, payroll, recordSeason, teamRating, LV, type World, type WPlayer, type WTeam } from '../world/world';
 import * as F from '../world/finance';
-import { forceTrade, tradeWindow } from '../world/trades';
+import { evalTrade, execTrade, forceTrade, pickKey, tradeWindow } from '../world/trades';
 import { runCombine, workout, type Combine } from '../world/prospects';
 import { allStar, considerHof, HONOR, hofScore, HOF_LINE } from '../world/awards';
 import { ceilFloor, ceilOvr, dailyGrowth, initDev, newSeasonDev, offseason, scoutRange, type Dev } from './dev';
@@ -59,6 +59,8 @@ export interface Career {
   /** 0-100 schedule fatigue; road games in a row; what the last calendar day was */
   fat?: number; road?: number; dayKind?: DayKind;
   fun?: FN.Fun;
+  /** something that should stop 'Next event' simming */
+  alert?: string;
   nextSeed?: number;
   draft?: { pick: number | null; team: string };
   news: string[];
@@ -145,6 +147,36 @@ export function spendSp(c: Career, k: RatingKey) {
 }
 export function setInstruction(c: Career, ins: FN.Fun['ins']) { funOf(c).ins = ins; syncPlayer(c); }
 export function dismiss(c: Career, what: 'banner' | 'recap') { if (c.fun) c.fun[what] = undefined; }
+/** Your team swings a trade for a star: salary filler and picks for a top player on another team. */
+function starTrade(c: Career): string | undefined {
+  const w = c.world, mine = myWTeam(c);
+  if (!mine) return;
+  const ensure = w.picks ?? [];
+  const myPicks = ensure.filter(p => p.own === mine.id).map(pickKey);
+  const mates = playersOf(w, mine).filter(p => p.id !== 'me' && !p.c?.ntc && p.c?.kind !== 'two-way').sort((a, b) => (b.c?.amt ?? 0) - (a.c?.amt ?? 0));
+  const targets = w.teams.pro.filter(t => t.id !== mine.id).flatMap(t => playersOf(w, t).map(p => [t, p] as const))
+    .filter(([, p]) => ovr(p) >= 78 && !p.c?.ntc && p.c?.kind !== 'two-way').sort((a, b) => ovr(b[1]) - ovr(a[1])).slice(0, 12);
+  for (const [t, star] of targets) {
+    for (let n = 1; n <= Math.min(3, mates.length); n++) for (let k = 0; k <= myPicks.length; k++) {
+      const give = [...mates.slice(0, n).map(p => p.id), ...myPicks.slice(0, k)];
+      if (evalTrade(w, mine, t, give, [star.id], 0).ok) { execTrade(w, mine, t, give, [star.id], c.league, 0); return star.name; }
+    }
+  }
+}
+
+/** Weekly power rankings: net rating and record, with a headline when your team moves. */
+function powerWeek(c: Career, news: string[]) {
+  const f = funOf(c), lg = c.league, id = myTeam(c).id;
+  if (f.pr?.d === lg.day) return;
+  const ranks = FN.powerRanks(lg);
+  const prev = f.pr?.ranks;
+  f.pr = { d: lg.day, ranks, prev };
+  const r = ranks.indexOf(id) + 1, p = prev ? prev.indexOf(id) + 1 : 0;
+  const top = lg.teams.find(t => t.id === ranks[0])!;
+  if (r === 1 && p !== 1) news.push(`Power rankings: your ${myTeam(c).name} are #1.`);
+  else if (p && Math.abs(p - r) >= 3) news.push(`Power rankings: ${myTeam(c).name} ${r < p ? 'climb' : 'drop'} to #${r} (from #${p}). ${top.name} lead.`);
+}
+
 /** One of your games just finished: streaks, instructions, big nights, clutch buckets. */
 function funGames(c: Career, news: string[]) {
   const f = funOf(c), lg = c.league, s = lg.stats['me'];
@@ -157,7 +189,7 @@ function funGames(c: Career, news: string[]) {
     if (FN.insMet(f.ins, r)) { c.trust = clamp100((c.trust ?? 50) + 0.8); if (rows.length % 5 === 0) news.push('Coach: "That\'s exactly what we asked for."'); }
     const big = FN.bigNight(r);
     if (big) {
-      f.banner = { text: big, s: c.season, d: lg.day };
+      f.banner = { text: big, s: c.season, d: lg.day }; c.alert = big;
       news.push(big); moment(c, big, 'big');
       lifeOf(c).fame = clamp100(lifeOf(c).fame + (r[21] ? 1.5 : r[7] >= 50 ? 3 : 1));
     }
@@ -186,6 +218,11 @@ export function resolveEvent(c: Career, i: number) {
     if (fx.rehab && c.dev.injury) {
       c.dev.injury.weeks *= 0.7; c.dev.injury.total *= 0.7;
       if (new Rng(c.seed + c.season * 13 + c.league.day).chance(0.4)) st.nag = { name: c.dev.injury.name, games: 25 };
+    }
+    if (fx.star && c.level === 'pro') {
+      const got = starTrade(c);
+      if (got) { c.morale = clamp100((c.morale ?? 60) + 8); c.news.unshift(`Done: the ${myTeam(c).name} trade for ${got}!`); moment(c, `Front office lands ${got} at your request`, 'big'); }
+      else { c.morale = clamp100((c.morale ?? 60) - 4); c.news.unshift('The front office tried. No star was available at a price they would pay.'); }
     }
     if (fx.risk && new Rng(c.seed + c.season * 7 + c.league.day).chance(fx.risk[0])) { c.news.unshift(fx.risk[1]); apply(fx.risk[2]); }
   };
@@ -458,9 +495,12 @@ export function afterDay(c: Career, played: Game[]) {
   const s = lg.stats['me'];
   const before = ovr(c.player);
   const morale = c.morale ?? 60;
+  const hurt = c.dev.injury;
   const news = dailyGrowth(c.player, c.dev, s && { gp: s.gp, min: s.min, pts: s.pts, reb: s.reb, ast: s.ast, stl: s.stl, blk: s.blk, tpm: s.tpm }, games, teamPlayed, rng, GPW[c.level], c.level, (0.85 + 0.3 * morale / 100) * Life.lifeDev(c.life) * PROG[c.diff?.prog ?? 'normal'] * (c.story?.mentor ? 1.06 : 1), Life.lifeInj(c.life) * FN.ironMult(c.fun) * (c.story?.nag ? 1.5 : 1) * (c.story?.load ? 0.7 : 1) * (1 + (c.fat ?? 0) / 120), kind === 'b2b' ? 'game' : kind, offRatio);
   if (teamPlayed && s?.gp) moraleTick(c, news);
   funGames(c, news);
+  if (!hurt && c.dev.injury) c.alert = `Injured: ${c.dev.injury.name}.`;
+  if (lg.phase === 'regular' && lg.day % 7 === 0) powerWeek(c, news);
   storyDay(c, played, teamPlayed, news);
   const l = lifeOf(c);
   while (lg.log && (l.seen ?? 0) < lg.log.length) Life.mediaGame(l, lg.log[l.seen = (l.seen ?? 0) + 1, l.seen - 1], c.season, s ? s.pts / Math.max(1, s.gp) : 0, c.level, marketNow(c), c.player.name, news);
@@ -474,6 +514,7 @@ export function afterDay(c: Career, played: Game[]) {
     const news = allStar(c.world, lg);
     const mine = (c.player.aw ?? []).slice(before).map(x => x[1]);
     c.news.unshift(...news, ...(mine.includes('AS') ? [`You're an All-Star${mine.includes('ASMVP') ? ' and the All-Star Game MVP' : ''}!`] : []));
+    c.alert = mine.includes('AS') ? 'All-Star weekend: you made the team!' : 'All-Star weekend.';
   }
   if (c.level === 'pro' && lg.phase === 'regular' && lg.day === Math.round(lg.days.length * 0.6) && c.deadline !== c.season) {
     c.deadline = c.season;
@@ -486,6 +527,7 @@ export function afterDay(c: Career, played: Game[]) {
     }
     const ts = tradeWindow(c.world, rngT, { lg, deadline: true, max: 5, noTradeMe: c.yearAtLevel === 1 || !!c.tradeReq });
     c.news.unshift(`Trade deadline: ${ts.length} deal${ts.length === 1 ? '' : 's'} around the league.`);
+    c.alert = `Trade deadline: ${ts.length} deal${ts.length === 1 ? '' : 's'} around the league.`;
     if (c.player.team !== before) {
       c.teamIdx = c.world.teams.pro.findIndex(t => t.id === c.player.team);
       c.news.unshift(`You've been traded to the ${myTeam(c).name}!`);

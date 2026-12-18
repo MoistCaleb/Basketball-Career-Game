@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { CONFIGS, simulateGame } from '../sim/engine';
 import type { GameResult, Tactic } from '../sim/types';
+import { clockAt } from '../sim/playback';
 import {
   advance, LEVEL_NAME, phaseLabel, record, save, simDay, simGame, standings, team, todayGames,
   type Bracket, type Game, type League,
@@ -12,7 +13,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 export type SeasonSub = 'scores' | 'standings' | 'playoffs' | 'leaders';
 
 /** Simulation state shared by the quick league and the career shell. */
-export function useSeason(lg: League, opts: { mine?: string; persist: () => void; afterDay?: (played: Game[]) => void; halt?: () => boolean; coach?: boolean; player?: string }) {
+export function useSeason(lg: League, opts: { mine?: string; persist: () => void; afterDay?: (played: Game[]) => void; halt?: () => boolean; coach?: boolean; player?: string; alert?: () => string | undefined }) {
   const [, setV] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [watch, setWatch] = useState<GameResult | null>(null);
@@ -34,9 +35,25 @@ export function useSeason(lg: League, opts: { mine?: string; persist: () => void
     setLastDay(played); setBusy(null); refresh();
   };
   const myGameToday = () => !!opts.mine && todayGames(lg).some(x => !x.game.score && mine(x.game));
-  const sim = (kind: 'day' | 'week' | 'phase' | 'mine') => {
+  const [why, setWhy] = useState<string | null>(null);
+  /** Will today's game for my team come down to the wire? (Simmed ahead, nothing recorded.) */
+  const closeGame = () => {
+    const it = todayGames(lg).find(x => !x.game.score && mine(x.game));
+    if (!it || !opts.player) return false;
+    const r = simGame(lg, it.game), P = r.config.periods;
+    return r.events.some(e => e.period >= P && clockAt(r, e.period, e.t) <= 120 && Math.abs(e.score[0] - e.score[1]) <= 3) && !!r.box[opts.player]?.min;
+  };
+  const sim = (kind: 'day' | 'week' | 'phase' | 'mine' | 'event') => {
     const phase = lg.phase;
     let d = 0;
+    setWhy(null);
+    if (kind === 'event') return run(() => {
+      if (d++ === 0) return false;
+      const a = opts.alert?.();
+      const w = a ?? (lg.phase !== phase ? 'A new phase begins.' : closeGame() ? 'Your next game goes down to the wire. Watch it to take the big shots.' : undefined);
+      if (w) setWhy(w);
+      return !!w || d > 60;
+    });
     // "my game": play through to the next day my team plays, and stop there so I can watch it
     return run(kind === 'day' ? () => d++ >= 1 : kind === 'week' ? () => d++ >= 7 : kind === 'mine' ? () => d++ > 0 && myGameToday() : () => lg.phase !== phase);
   };
@@ -69,7 +86,7 @@ export function useSeason(lg: League, opts: { mine?: string; persist: () => void
       </main>
     ) : null;
   const pending = lg.phase === 'regular' ? today.filter(x => !x.game.score) : today;
-  return { lg, mineId: opts.mine, myGameToday, busy, today, pending, lastDay, mine, sim, nextDay, watchGame, openBox, overlay, refresh };
+  return { lg, why, event: !!opts.alert, mineId: opts.mine, myGameToday, busy, today, pending, lastDay, mine, sim, nextDay, watchGame, openBox, overlay, refresh };
 }
 export type SeasonState = ReturnType<typeof useSeason>;
 
@@ -80,6 +97,7 @@ export function SimBar({ s }: { s: SeasonState }) {
   return (
     <div className="simbar">
       <button className="primary" disabled={!!s.busy} onClick={() => s.sim('day')}>Sim day</button>
+      {s.event && <button disabled={!!s.busy} onClick={() => s.sim('event')}>Next event</button>}
       {s.mineId && <button disabled={!!s.busy || s.myGameToday()} onClick={() => s.sim('mine')}>My game</button>}
       <button disabled={!!s.busy} onClick={() => s.sim('week')}>Week</button>
       <button disabled={!!s.busy} onClick={() => s.sim('phase')}>{lg.phase === 'regular' ? 'To playoffs' : 'To end'}</button>

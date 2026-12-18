@@ -5,3 +5,12 @@
   ➜  Network: use --host to expose
 10:08:56 PM [vite] (client) hmr update /src/ui/FunViews.tsx
 10:08:56 PM [vite] (client) hmr update /src/ui/PlayerCard.tsx
+10:10:55 PM [vite] (client) hmr update /src/ui/LeagueView.tsx
+10:10:58 PM [vite] (client) hmr update /src/ui/LeagueView.tsx
+10:11:13 PM [vite] (client) hmr update /src/ui/App.tsx, /src/ui/CareerView.tsx, /src/ui/CreatePlayer.tsx, /src/ui/FunViews.tsx, /src/ui/Timeline.tsx, /src/ui/LifeView.tsx, /src/ui/JobView.tsx, /src/ui/PlayerCard.tsx, /src/ui/WorldView.tsx, /src/ui/ProspectsView.tsx
+10:11:13 PM [vite] (client) hmr update /src/ui/CareerView.tsx
+10:11:13 PM [vite] (client) hmr update /src/ui/App.tsx, /src/ui/CareerView.tsx, /src/ui/CreatePlayer.tsx, /src/ui/FunViews.tsx, /src/ui/Timeline.tsx, /src/ui/LifeView.tsx, /src/ui/JobView.tsx, /src/ui/PlayerCard.tsx, /src/ui/WorldView.tsx, /src/ui/ProspectsView.tsx
+10:11:27 PM [vite] (client) hmr update /src/ui/FunViews.tsx
+10:11:27 PM [vite] (client) hmr update /src/ui/CareerView.tsx
+10:11:42 PM [vite] (client) hmr update /src/ui/CareerView.tsx, /src/ui/App.tsx, /src/ui/CreatePlayer.tsx, /src/ui/FunViews.tsx, /src/ui/Timeline.tsx, /src/ui/LifeView.tsx, /src/ui/JobView.tsx, /src/ui/PlayerCard.tsx, /src/ui/WorldView.tsx, /src/ui/ProspectsView.tsx
+10:11:42 PM [vite] (client) hmr update /src/ui/App.tsx, /src/ui/CareerView.tsx, /src/ui/CreatePlayer.tsx, /src/ui/FunViews.tsx, /src/ui/Timeline.tsx, /src/ui/LifeView.tsx, /src/ui/JobView.tsx, /src/ui/PlayerCard.tsx, /src/ui/WorldView.tsx, /src/ui/ProspectsView.tsx

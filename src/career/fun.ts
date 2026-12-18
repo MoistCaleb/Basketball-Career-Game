@@ -1,5 +1,5 @@
 import type { Fx, Instruction, Level, Pos } from '../sim/types';
-import type { LogRow, Totals } from '../league/league';
+import type { League, LogRow, Totals } from '../league/league';
 import type { World, WPlayer } from '../world/world';
 import { hofScore } from '../world/awards';
 
@@ -143,4 +143,10 @@ export function careerRecordRank(w: World, me: WPlayer, k: 5 | 6 | 7 = 5) {
   const list = Object.values(w.players).map(p => [p, tot(p)] as const).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
   const i = list.findIndex(([p]) => p.id === me.id);
   return { rank: i + 1, total: list[i]?.[1] ?? 0, leader: list[0]?.[0].name, top: list[0]?.[1] ?? 0, next: i > 0 ? list[i - 1][0].name : undefined, nextVal: i > 0 ? list[i - 1][1] : 0 };
+}
+
+// ---------- power rankings ----------
+export function powerRanks(lg: League): string[] {
+  const sc = (id: string) => { const r = lg.rec[id], g = Math.max(1, r.w + r.l); return (r.w / g) * 40 + (r.pf - r.pa) / g + (r.strk > 0 ? Math.min(r.strk, 6) * 0.3 : Math.max(r.strk, -6) * 0.3); };
+  return lg.teams.map(t => t.id).sort((a, b) => sc(b) - sc(a));
 }
