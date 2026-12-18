@@ -14,3 +14,11 @@
 10:11:27 PM [vite] (client) hmr update /src/ui/CareerView.tsx
 10:11:42 PM [vite] (client) hmr update /src/ui/CareerView.tsx, /src/ui/App.tsx, /src/ui/CreatePlayer.tsx, /src/ui/FunViews.tsx, /src/ui/Timeline.tsx, /src/ui/LifeView.tsx, /src/ui/JobView.tsx, /src/ui/PlayerCard.tsx, /src/ui/WorldView.tsx, /src/ui/ProspectsView.tsx
 10:11:42 PM [vite] (client) hmr update /src/ui/App.tsx, /src/ui/CareerView.tsx, /src/ui/CreatePlayer.tsx, /src/ui/FunViews.tsx, /src/ui/Timeline.tsx, /src/ui/LifeView.tsx, /src/ui/JobView.tsx, /src/ui/PlayerCard.tsx, /src/ui/WorldView.tsx, /src/ui/ProspectsView.tsx
+10:13:55 PM [vite] (client) hmr update /src/ui/App.tsx, /src/ui/CareerView.tsx, /src/ui/CreatePlayer.tsx, /src/ui/FunViews.tsx, /src/ui/Timeline.tsx, /src/ui/LifeView.tsx, /src/ui/JobView.tsx, /src/ui/PlayerCard.tsx, /src/ui/WorldView.tsx, /src/ui/ProspectsView.tsx
+10:13:59 PM [vite] (client) hmr update /src/ui/App.tsx, /src/ui/CareerView.tsx, /src/ui/CreatePlayer.tsx, /src/ui/FunViews.tsx, /src/ui/Timeline.tsx, /src/ui/LifeView.tsx, /src/ui/JobView.tsx, /src/ui/PlayerCard.tsx, /src/ui/WorldView.tsx, /src/ui/ProspectsView.tsx
+10:14:10 PM [vite] (client) hmr update /src/ui/CreatePlayer.tsx
+10:14:16 PM [vite] (client) hmr update /src/ui/App.tsx, /src/ui/CareerView.tsx, /src/ui/CreatePlayer.tsx, /src/ui/FunViews.tsx, /src/ui/Timeline.tsx, /src/ui/LifeView.tsx, /src/ui/JobView.tsx, /src/ui/PlayerCard.tsx, /src/ui/WorldView.tsx, /src/ui/ProspectsView.tsx
+10:14:21 PM [vite] (client) hmr update /src/ui/App.tsx, /src/ui/CareerView.tsx, /src/ui/CreatePlayer.tsx, /src/ui/FunViews.tsx, /src/ui/Timeline.tsx, /src/ui/LifeView.tsx, /src/ui/JobView.tsx, /src/ui/PlayerCard.tsx, /src/ui/WorldView.tsx, /src/ui/ProspectsView.tsx
+10:14:29 PM [vite] (client) hmr update /src/ui/App.tsx, /src/ui/CareerView.tsx, /src/ui/CreatePlayer.tsx, /src/ui/FunViews.tsx, /src/ui/Timeline.tsx, /src/ui/LifeView.tsx, /src/ui/JobView.tsx, /src/ui/PlayerCard.tsx, /src/ui/WorldView.tsx, /src/ui/ProspectsView.tsx
+10:14:55 PM [vite] (client) hmr update /src/ui/styles.css
+10:14:55 PM [vite] (client) hmr update /src/ui/App.tsx, /src/ui/CareerView.tsx, /src/ui/CreatePlayer.tsx, /src/ui/FunViews.tsx, /src/ui/Timeline.tsx, /src/ui/LifeView.tsx, /src/ui/JobView.tsx, /src/ui/PlayerCard.tsx, /src/ui/WorldView.tsx, /src/ui/ProspectsView.tsx

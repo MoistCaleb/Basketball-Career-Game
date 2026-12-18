@@ -132,6 +132,60 @@ export function newCareer(inp: CreateInput, hsTeamIdx: number, seed = Math.floor
   };
 }
 
+export type Start = 'standard' | 'late' | 'phenom' | 'overseas' | 'second';
+export const STARTS: [Start, string, string][] = [
+  ['standard', 'High school freshman', 'The usual road: high school, college, the draft.'],
+  ['late', 'Late bloomer', 'Starts raw and undersized for his talent. Grows late and grows a lot.'],
+  ['phenom', 'Phenom', 'Already famous at 14. A head start, an early peak, and everyone watching.'],
+  ['overseas', 'Overseas pro', 'Played pro ball abroad from 16. Enters the draft at 19.'],
+  ['second', 'Second-round pick', 'Drafted late at 21 with a chip on your shoulder. Prove them wrong.'],
+];
+/** Raise every rating (and its ceiling) until the player reaches a target overall. */
+function lift(c: Career, target: number) {
+  for (let i = 0; i < 40 && ovr(c.player) < target; i++) for (const k of Object.keys(c.player.r) as RatingKey[]) {
+    c.player.r[k] = Math.min(99, c.player.r[k] + 1); c.dev.ceil[k] = Math.min(99, Math.max(c.player.r[k], c.dev.ceil[k] + (i % 3 === 0 ? 1 : 0)));
+  }
+  c.potential = ceilOvr(c.player, c.dev); c.player.pot = c.potential;
+}
+/** Apply a starting scenario to a brand-new career. */
+export function applyStart(c: Career, kind: Start) {
+  const d = c.dev, me = c.player;
+  if (kind === 'late') {
+    for (const k of Object.keys(me.r) as RatingKey[]) { me.r[k] = Math.max(20, me.r[k] - 4); d.ceil[k] = Math.min(99, d.ceil[k] + 4); }
+    d.curve = 'late'; d.peak = 30; me.curve = 'late'; me.peak = 30; d.ethic = Math.max(d.ethic, 1.08);
+    c.potential = ceilOvr(me, d); me.pot = c.potential;
+    c.news.unshift('Scouts barely notice you. Yet.');
+  } else if (kind === 'phenom') {
+    for (const k of Object.keys(me.r) as RatingKey[]) { me.r[k] = Math.min(99, me.r[k] + 5); d.ceil[k] = Math.min(99, d.ceil[k] + 2); }
+    d.curve = 'early'; d.peak = 25; me.curve = 'early'; me.peak = 25;
+    lifeOf(c).fame = 22; c.trust = 40;
+    c.potential = ceilOvr(me, d); me.pot = c.potential;
+    c.news.unshift('Highlight tapes of you have millions of views. The pressure starts now.');
+    moment(c, 'Phenom: the most hyped freshman in the country', 'big');
+  } else if (kind === 'overseas') {
+    c.news = [];
+    me.age = 19; lift(c, 67);
+    c.news.unshift(`${me.name} spent three seasons playing pro ball overseas and declares for the draft.`);
+    moment(c, 'Turns pro overseas at 16', 'move');
+    goToCombine(c); enterDraft(c);
+  } else if (kind === 'second') {
+    c.news = [];
+    me.age = 21; lift(c, 69); d.ethic = Math.max(d.ethic, 1.12);
+    moveMe(c, null);
+    worldYear(c);
+    const rng = new Rng((c.seed + 777) >>> 0);
+    const t = c.world.teams.pro[rng.int(0, c.world.teams.pro.length - 1)];
+    moveMe(c, t);
+    const pick = rng.int(35, 55);
+    Object.assign(me, { lv: 'pro', yos: 0, c: { amt: F.rookieScale(c.world.cba, pick), yrs: 2, kind: 'rookie' } });
+    c.draft = { pick, team: t.name };
+    c.news.unshift(`Drafted ${pick}${ordinal(pick)} overall by the ${t.name}. Forty-some names went before yours. Remember them.`);
+    moment(c, `Drafted ${pick}${ordinal(pick)} overall (second round) by the ${t.name}`, 'move');
+    c.morale = 70;
+    startSeason(c, 'pro', idxOf(c, 'pro', t.id), 1);
+  }
+}
+
 /** Preview of a league (for the quick-play mode). */
 export const previewLeague = (level: Level, seed: number) => newLeague(level, seed);
 

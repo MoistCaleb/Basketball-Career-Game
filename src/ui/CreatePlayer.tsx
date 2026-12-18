@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ARCHETYPES, BONUS_POINTS, buildPlayer, GROUPS, HEIGHTS, newCareer, potentialGrade, type Archetype, type Career, type CreateInput } from '../career/career';
+import { applyStart, ARCHETYPES, BONUS_POINTS, buildPlayer, GROUPS, HEIGHTS, newCareer, potentialGrade, STARTS, type Archetype, type Career, type CreateInput, type Start } from '../career/career';
 import { rating } from '../league/league';
 import { genWorld, leagueFor } from '../world/world';
 import { ovr } from '../sim/generate';
@@ -11,6 +11,8 @@ const ft = (h: number) => `${Math.floor(h / 12)}'${h % 12}"`;
 export function CreatePlayer({ onDone, onBack }: { onDone: (c: Career) => void; onBack: () => void }) {
   const [seed] = useState(() => Math.floor(Math.random() * 2 ** 31));
   const [step, setStep] = useState<1 | 2>(1);
+  const [start, setStart] = useState<Start>('standard');
+  const make = (idx: number) => { const c = newCareer(inp, idx, seed, world); if (start !== 'standard') applyStart(c, start); onDone(c); };
   const [inp, setInp] = useState<CreateInput>({ first: '', last: '', num: 23, pos: 'SG', height: 76, arch: 'shot', alloc: {} });
   const set = (p: Partial<CreateInput>) => setInp(x => ({ ...x, ...p }));
   const used = Object.values(inp.alloc).reduce((a, b) => a + b, 0);
@@ -39,7 +41,7 @@ export function CreatePlayer({ onDone, onBack }: { onDone: (c: Career) => void; 
           const starter = ovr(t.players[POSITIONS.indexOf(inp.pos)]);
           const role = ovr(player) >= starter ? 'Starter' : ovr(player) >= starter - 6 ? 'Rotation' : 'Bench';
           return (
-            <button key={t.id} className="grow pickrow" onClick={() => onDone(newCareer(inp, idx, seed, world))}>
+            <button key={t.id} className="grow pickrow" onClick={() => make(idx)}>
               <span className="dot" style={{ background: t.color }} />
               <div className="gteams"><b>{t.name}</b><small>{hs.confs.find(c => c.teams.includes(t.id))!.name} · Team OVR {Math.round(r)} · Projected role: {role}</small></div>
               <span className="stars">{'★'.repeat(Math.max(1, Math.min(5, Math.round((r - 30) / 4))))}</span>
@@ -89,7 +91,14 @@ export function CreatePlayer({ onDone, onBack }: { onDone: (c: Career) => void; 
         <h3>Preview <small>OVR {ovr(player)} · Potential {potentialGrade(potential - 6)} to {potentialGrade(potential + 6)} (scout grade)</small></h3>
         <Ratings p={player} />
       </section>
-      <button className="primary big" onClick={() => setStep(2)}>Next: choose high school</button>
+      <section className="col">
+        <h3>Starting point</h3>
+        <div className="chips">{STARTS.map(([k, n]) => <button key={k} className={start === k ? 'on' : ''} onClick={() => setStart(k)}>{n}</button>)}</div>
+        <small className="dim">{STARTS.find(x => x[0] === start)![2]}</small>
+      </section>
+      {start === 'overseas' || start === 'second'
+        ? <button className="primary big" onClick={() => make(0)}>{start === 'overseas' ? 'Start: enter the draft' : 'Start: rookie season'}</button>
+        : <button className="primary big" onClick={() => setStep(2)}>Next: choose high school</button>}
     </main>
   );
 }
