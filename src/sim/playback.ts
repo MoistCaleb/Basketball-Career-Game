@@ -30,7 +30,7 @@ export interface Replay {
 }
 
 export const TICK = 1 / 15;
-const RUN = 22, JOG = 14, WALK = 7;
+const RUN = 30, JOG = 20, WALK = 10;
 const GAP: Partial<Record<GameEvent['type'], number>> = {
   periodStart: 1.5, advance: 2, pass: 1.1, shot: 1.2, rebound: 1.4, ft: 2.3, foul: 1.4,
   turnover: 0.8, steal: 0.4, block: 0.3, sub: 0.3, periodEnd: 2.5, final: 1,
@@ -267,7 +267,7 @@ export function buildReplay(g: GameResult): Replay {
   let flight: { from: XY; to: string | XY; t0: number; dur: number; arc: number } | null = null;
   const snap = () => { lineups.push([...cur[0], ...cur[1]]); return lineups.length - 1; };
   let luIdx = snap();
-  const accel = 1 - Math.exp(-TICK * 6);
+  const accel = 1 - Math.exp(-TICK * 10);
 
   for (let t = 0; t < n; t++) {
     const now = t * TICK;
@@ -319,7 +319,7 @@ export function buildReplay(g: GameResult): Replay {
       else { target = sp[k]; spd = 0; }
       const p = sp[k], v = vel[k];
       const dx = target[0] - p[0], dy = target[1] - p[1], dd = Math.hypot(dx, dy);
-      const want = Math.min(spd, dd * 3);
+      const want = Math.min(spd, dd * 5);
       const vx = dd > 0.01 ? (dx / dd) * want : 0, vy = dd > 0.01 ? (dy / dd) * want : 0;
       v[0] += (vx - v[0]) * accel; v[1] += (vy - v[1]) * accel;
       p[0] = Math.max(-4, Math.min(98, p[0] + v[0] * TICK)); p[1] = Math.max(-3, Math.min(53, p[1] + v[1] * TICK));
