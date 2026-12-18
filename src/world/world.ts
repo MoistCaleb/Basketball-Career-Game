@@ -98,17 +98,27 @@ export const payroll = (w: World, t: WTeam) => playersOf(w, t).reduce((a, p) => 
 export const teamRating = (w: World, t: WTeam) => rating({ id: t.id, name: t.name, abbr: t.abbr, color: t.color, players: depth(w, t) });
 
 /** Depth chart: best player at each position starts, bench by OVR. */
+/** Minutes priority: coaches play young prospects, lottery picks most of all. */
+export function devBonus(p: WPlayer) {
+  let b = p.age <= 23 ? Math.max(0, p.pot - ovr(p)) * 0.15 : 0;
+  const pick = p.dr?.[1];
+  if (p.lv === 'pro' && pick && p.yos < 3) b += Math.max(0, (pick <= 5 ? 13 : pick <= 14 ? 11 : pick <= 30 ? 7 : 0) - p.yos * 3);
+  return Math.round(b * 10) / 10;
+}
+
+/** Depth chart: best player at each position starts, bench by value. */
 export function depth(w: World, t: WTeam): Player[] {
-  const ps = playersOf(w, t).sort((a, b) => ovr(b) - ovr(a));
+  const ps = playersOf(w, t);
+  for (const p of ps) p.mb = t.lv === 'pro' ? devBonus(p) : 0;
+  const val = (p: WPlayer) => ovr(p) + (p.mb ?? 0) * 0.5;
+  ps.sort((a, b) => val(b) - val(a));
   const starters: Player[] = [];
   for (const pos of POSITIONS) {
     const near = (q: Pos) => Math.abs(POSITIONS.indexOf(q) - POSITIONS.indexOf(pos));
-    const pick = ps.filter(p => !starters.includes(p)).sort((a, b) => near(a.pos) - near(b.pos) || ovr(b) - ovr(a))[0];
+    const pick = ps.filter(p => !starters.includes(p)).sort((a, b) => near(a.pos) - near(b.pos) || val(b) - val(a))[0];
     if (pick) starters.push(pick);
   }
-  // coaches find minutes for young prospects with upside
-  const val = (p: WPlayer) => ovr(p) + (p.age <= 23 ? Math.max(0, p.pot - ovr(p)) * 0.15 : 0);
-  return [...starters, ...ps.filter(p => !starters.includes(p)).sort((a, b) => val(b) - val(a))];
+  return [...starters, ...ps.filter(p => !starters.includes(p))];
 }
 
 /** A schedule for this year's season at one level, using the remembered rosters. */

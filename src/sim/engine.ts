@@ -127,7 +127,7 @@ class Game {
       const team = this.teams[side];
       // garbage time: late blowout, empty the bench
       const garbage = this.period >= this.cfg.periods && this.periodEnd - this.t < 300 && Math.abs(this.score[0] - this.score[1]) >= 18;
-      const value = (p: Player) => garbage ? 100 - ovr(p) : ovr(p) * (0.3 + 0.7 * this.energy.get(p.id)! / 100);
+      const value = (p: Player) => garbage ? 100 - ovr(p) : (ovr(p) + (p.mb ?? 0)) * (0.3 + 0.7 * this.energy.get(p.id)! / 100);
       for (let i = 0; i < 5; i++) {
         const cur = this.on[side][i];
         const out = this.fouls.get(cur.id)! >= this.cfg.foulLimit;
