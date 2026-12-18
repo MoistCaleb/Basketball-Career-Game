@@ -38,7 +38,7 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   const openPlayer = (id: string) => { setLnav({ ...leagueNav(c.world.players[id]?.lv ?? c.level), pid: id }); setSec('league'); };
   useEffect(() => { if (c.step === 'season') startBackgroundSim(c); }, [c, c.season, c.step]);
   const act = (f: (c: Career) => void) => { f(c); saveCareer(c); setV(v => v + 1); setSec('home'); };
-  const S = useSeason(c.league, { mine: c.job?.team ?? c.player.team ?? undefined, persist: () => saveCareer(c), afterDay: played => afterDay(c, played), halt: () => !!c.story?.pending });
+  const S = useSeason(c.league, { mine: c.job?.team ?? c.player.team ?? undefined, persist: () => saveCareer(c), afterDay: played => afterDay(c, played), halt: () => !!c.story?.pending, coach: c.job?.role === 'coach' });
   const endSeason = async () => {
     setProg(0);
     await simOtherLeagues(c, setProg);

@@ -12,7 +12,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 export type SeasonSub = 'scores' | 'standings' | 'playoffs' | 'leaders';
 
 /** Simulation state shared by the quick league and the career shell. */
-export function useSeason(lg: League, opts: { mine?: string; persist: () => void; afterDay?: (played: Game[]) => void; halt?: () => boolean }) {
+export function useSeason(lg: League, opts: { mine?: string; persist: () => void; afterDay?: (played: Game[]) => void; halt?: () => boolean; coach?: boolean }) {
   const [, setV] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [watch, setWatch] = useState<GameResult | null>(null);
@@ -41,7 +41,7 @@ export function useSeason(lg: League, opts: { mine?: string; persist: () => void
     return run(kind === 'day' ? () => d++ >= 1 : kind === 'week' ? () => d++ >= 7 : kind === 'mine' ? () => d++ > 0 && myGameToday() : () => lg.phase !== phase);
   };
   const nextDay = () => { const played = lg.days[lg.day]; advance(lg); opts.afterDay?.(played); refresh(); };
-  // your own games are coached live and only recorded when you leave the game
+  // a head coach's games are coached live and only recorded when you leave the game
   const [live, setLive] = useState<{ item: (typeof today)[number]; side: 0 | 1 } | null>(null);
   const finish = (item: (typeof today)[number], res: GameResult) => {
     record(lg, item, res);
@@ -50,7 +50,7 @@ export function useSeason(lg: League, opts: { mine?: string; persist: () => void
   };
   const watchGame = (item: (typeof today)[number]) => {
     const res = simGame(lg, item.game);
-    if (mine(item.game)) { setLive({ item, side: item.game.home === opts.mine ? 0 : 1 }); setWatch(res); return; }
+    if (opts.coach && mine(item.game)) { setLive({ item, side: item.game.home === opts.mine ? 0 : 1 }); setWatch(res); return; }
     finish(item, res);
     setWatch(res);
   };
