@@ -72,6 +72,11 @@ class Game {
   f(p: Player) { return 0.88 + 0.12 * (this.energy.get(p.id)! / 100); }
   get off() { return LEVEL_OFFSET[this.cfg.level]; }
   r(p: Player, k: RatingKey) { return (p.r[k] - this.off) * this.f(p); }
+  private pm = new Map<string, number>();
+  plus(side: Side, pts: number) {
+    for (const p of this.on[side]) this.pm.set(p.id, (this.pm.get(p.id) ?? 0) + pts);
+    for (const p of this.on[1 - side]) this.pm.set(p.id, (this.pm.get(p.id) ?? 0) - pts);
+  }
   private tags = new Map<Player, string>();
   tag(p: Player) { let t = this.tags.get(p); if (!t) { t = `#${p.num} ${p.name.split(' ')[1]}`; this.tags.set(p, t); } return t; }
 
@@ -107,7 +112,7 @@ class Game {
     }
     this.emit({ type: 'final', team: 0, text: `Final: ${this.home.abbr} ${this.score[0]} – ${this.away.abbr} ${this.score[1]}` });
     const box = boxFromEvents(this.events);
-    for (const [id, s] of this.minutes) if (s > 0) (box[id] ??= emptyLine()).min = Math.round(s / 6) / 10;
+    for (const [id, s] of this.minutes) if (s > 0) { const b = (box[id] ??= emptyLine()); b.min = Math.round(s / 6) / 10; b.pm = this.pm.get(id) ?? 0; }
     return { seed: this.seed, config: this.cfg, teams: this.teams, score: this.score, events: this.events, box };
   }
 
@@ -270,7 +275,7 @@ class Game {
     const blocked = !fouled && !heave && rng.chance(blockChance);
     const made = !blocked && rng.chance(fouled ? p * 0.45 : p);
     const assisted = made && passer && rng.chance(type === 'mid' ? 0.55 : 0.75) ? passer : null;
-    if (made) this.score[off] += pts;
+    if (made) { this.score[off] += pts; this.plus(off, pts); }
     const desc = heave ? 'heave' : SHOT_LABEL[type];
     this.emit({
       type: 'shot', team: off, p: sh.id, p2: assisted?.id, x, y, made, pts, shot: type,
@@ -322,7 +327,7 @@ class Game {
     const p = Math.max(0.3, Math.min(0.95, 0.3 + (sh.r.ft - this.off) * 0.006));
     for (let i = 1; i <= n; i++) {
       made = this.rng.chance(p);
-      if (made) this.score[off]++;
+      if (made) { this.score[off]++; this.plus(off, 1); }
       this.emit({ type: 'ft', team: off, p: sh.id, made, text: `${this.tag(sh)} ${made ? 'makes' : 'misses'} FT ${i} of ${n}` });
     }
     this.subs();

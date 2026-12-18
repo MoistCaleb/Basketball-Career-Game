@@ -1,7 +1,7 @@
 import { genPlayer, ovr } from '../sim/generate';
 import { Rng } from '../sim/rng';
 import type { Level, Player, Pos, RatingKey } from '../sim/types';
-import { newLeague, seasonResult, simDay, standings, team, POSITIONS_ORDER, type Game, type League } from '../league/league';
+import { newLeague, seasonResult, simDay, type LogRow, standings, team, POSITIONS_ORDER, type Game, type League } from '../league/league';
 import { devBonus, teamYouth, genWorld, leagueFor, offseason as worldOffseason, playersOf, payroll, recordSeason, teamRating, LV, type World, type WPlayer, type WTeam } from '../world/world';
 import * as F from '../world/finance';
 import { forceTrade, tradeWindow } from '../world/trades';
@@ -39,6 +39,7 @@ export interface Career {
   offers?: { idx: number; name: string; color: string; stars: number; role: string }[];
   faOffers?: FaOffer[];
   deadline?: number; allStar?: number;
+  /** every game the user played, by season */ logs?: { season: number; lv: Level; team: string; rows: LogRow[] }[];
   /** 0-100 */ morale?: number; trust?: number; tradeReq?: boolean;
   nextSeed?: number;
   draft?: { pick: number | null; team: string };
@@ -88,7 +89,7 @@ export function newCareer(inp: CreateInput, hsTeamIdx: number, seed = Math.floor
   world.players.me = me; t.roster.push('me');
   return {
     v: 2, seed, season: 1, world, earnings: 0, player: me, potential, arch: inp.arch, level: 'hs', yearAtLevel: 1, teamIdx: hsTeamIdx,
-    league: leagueFor(world, 'hs', (seed * 13 + 5) >>> 0), step: 'season', history: [],
+    league: Object.assign(leagueFor(world, 'hs', (seed * 13 + 5) >>> 0), { track: 'me' }), step: 'season', history: [],
     dev,
     news: [`${player.name} begins freshman year at ${t.name}.`],
   };
@@ -157,6 +158,7 @@ export async function simOtherLeagues(c: Career, onProgress?: (f: number) => voi
 export function finishSeason(c: Career) {
   const lg = c.league, t = myTeam(c), s = lg.stats['me'], r = lg.rec[t.id];
   const rng = new Rng(c.seed + c.season * 101);
+  if (lg.log?.length) (c.logs ??= []).push({ season: c.season, lv: c.level, team: t.abbr, rows: lg.log });
   const had = c.player.aw?.length ?? 0;
   recordSeason(c.world, lg);
   const won = (c.player.aw ?? []).slice(had).filter(([, k]) => k !== 'AS' && k !== 'ASMVP');
@@ -218,6 +220,7 @@ export function startSeason(c: Career, level: Level, teamIdx: number, yearAtLeve
   }
   if (level === 'college' && yearAtLevel === 1) c.dev.gpa = 3.0;
   c.league = leagueFor(c.world, level, seed ?? ((c.seed + c.season * 7919) >>> 0));
+  c.league.track = 'me';
   c.step = 'season';
   newSeasonDev(c.dev);
 }
@@ -485,3 +488,13 @@ export function loadCareer(): Career | null {
   try { const s = localStorage.getItem(KEY); return s ? parseCareer(s) : null; } catch { return null; }
 }
 export function clearCareer() { try { localStorage.removeItem(KEY); } catch { /* ignore */ } }
+
+/** Best single games across the whole career. */
+export function careerHighs(c: Career) {
+  const cols: [string, number][] = [['Points', 7], ['Rebounds', 8], ['Assists', 9], ['Steals', 10], ['Blocks', 11], ['3PT made', 15], ['Plus-minus', 19]];
+  const all = [...(c.logs ?? []).flatMap(l => l.rows.map(r => ({ r, l }))), ...(c.league.log ?? []).map(r => ({ r, l: { season: c.season, lv: c.level, team: myTeam(c).abbr } }))];
+  return cols.map(([name, i]) => {
+    const best = all.reduce<(typeof all)[number] | null>((a, x) => (!a || (x.r[i] as number) > (a.r[i] as number) ? x : a), null);
+    return { name, v: best ? (best.r[i] as number) : 0, where: best ? `${best.l.lv === 'pro' ? 'Pro' : best.l.lv === 'college' ? 'College' : 'HS'} ${best.l.team} vs ${best.r[1]}` : '' };
+  });
+}

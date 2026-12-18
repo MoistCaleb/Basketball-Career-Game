@@ -1,4 +1,4 @@
-import { careerTotals, contractLabel, gamesPerWeek, requestTrade, scoutGrade, type Career } from '../career/career';
+import { careerHighs, careerTotals, contractLabel, gamesPerWeek, requestTrade, scoutGrade, type Career } from '../career/career';
 import { HONOR } from '../world/awards';
 import { money } from '../world/finance';
 import { coachStyle } from '../world/world';
@@ -29,7 +29,7 @@ export function Ratings({ p, gains }: { p: Player; gains?: Partial<Record<Rating
   );
 }
 
-export type PlayerSub = 'overview' | 'training' | 'ratings' | 'career';
+export type PlayerSub = 'overview' | 'training' | 'ratings' | 'log' | 'career';
 export function PlayerCard({ c, onChange, view = 'overview', setView }: { c: Career; onChange: () => void; view?: PlayerSub; setView?: (v: PlayerSub) => void }) {
   const show = (v: PlayerSub) => !setView || view === v;
   const d = c.dev;
@@ -41,7 +41,7 @@ export function PlayerCard({ c, onChange, view = 'overview', setView }: { c: Car
         <div className="ovr"><b>{ovr(p)}</b><small>OVR</small></div>
         <div><h2>#{p.num} {p.name}</h2><small>{p.pos} · {ft(p.height)} · Age {p.age} · Potential {scoutGrade(c)} · {curveHint(d, p.age)}</small></div>
       </div>
-      {setView && <div className="seg">{(['overview', 'training', 'ratings', 'career'] as PlayerSub[]).map(k => <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{k[0].toUpperCase() + k.slice(1)}</button>)}</div>}
+      {setView && <div className="seg">{(['overview', 'training', 'ratings', 'log', 'career'] as PlayerSub[]).map(k => <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{k === 'log' ? 'Games' : k[0].toUpperCase() + k.slice(1)}</button>)}</div>}
       {show('overview') && <>
       <div className="statrow">
         {[['GP', s?.gp ?? 0], ['MIN', s ? (s.min / s.gp).toFixed(1) : '–'], ['PTS', s ? (s.pts / s.gp).toFixed(1) : '–'], ['REB', s ? (s.reb / s.gp).toFixed(1) : '–'], ['AST', s ? (s.ast / s.gp).toFixed(1) : '–'], ['FG%', s?.fga ? ((s.fgm / s.fga) * 100).toFixed(0) : '–'], ['3P%', s?.tpa ? ((s.tpm / s.tpa) * 100).toFixed(0) : '–']].map(([k, v]) => (
@@ -95,6 +95,7 @@ export function PlayerCard({ c, onChange, view = 'overview', setView }: { c: Car
       )}
       {show('ratings') && <><h3>Ratings <small>changes this season shown beside each rating</small></h3>
       <Ratings p={p} gains={d.gains} /></>}
+      {show('log') && setView && <GameLog c={c} />}
       {show('career') && c.earnings > 0 && <p className="dim">Career earnings {money(c.earnings)}</p>}
       {show('career') && c.history.length === 0 && <p className="dim">Your season lines show up here after your first season.</p>}
       {show('career') && c.history.length > 0 && (
@@ -112,5 +113,32 @@ export function PlayerCard({ c, onChange, view = 'overview', setView }: { c: Car
         </>
       )}
     </section>
+  );
+}
+
+/** Every game this season, newest first, plus career highs. */
+function GameLog({ c }: { c: Career }) {
+  const rows = (c.league.log ?? []).slice().reverse();
+  const pct = (m: number, a: number) => (a ? `${m}-${a}` : '–');
+  return (
+    <>
+      <h3>Career highs</h3>
+      <div className="highs">{careerHighs(c).map(h => <div key={h.name}><small>{h.name}</small><b>{h.v > 0 && h.name === 'Plus-minus' ? `+${h.v}` : h.v}</b><small className="dim">{h.where}</small></div>)}</div>
+      <h3>This season <small>{rows.length} games</small></h3>
+      {rows.length ? (
+        <div className="scroll">
+          <table className="hist">
+            <thead><tr><th className="name">Opp</th><th className="name">Result</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th><th>STL</th><th>BLK</th><th>TO</th><th>FG</th><th>3P</th><th>FT</th><th>+/-</th></tr></thead>
+            <tbody>{rows.map((r, i) => (
+              <tr key={i} className={r[20] ? 'po' : ''}>
+                <td className="name">{r[2] ? 'vs' : '@'} {r[1]}</td><td className={`name ${r[3] ? 'pos' : 'neg'}`}>{r[3] ? 'W' : 'L'} {r[4]}-{r[5]}</td>
+                <td>{Math.round(r[6])}</td><td><b>{r[7]}</b></td><td>{r[8]}</td><td>{r[9]}</td><td>{r[10]}</td><td>{r[11]}</td><td>{r[12]}</td>
+                <td>{pct(r[13], r[14])}</td><td>{pct(r[15], r[16])}</td><td>{pct(r[17], r[18])}</td><td className={r[19] > 0 ? 'pos' : r[19] < 0 ? 'neg' : ''}>{r[19] > 0 ? '+' : ''}{r[19]}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : <p className="dim">No games played yet this season.</p>}
+    </>
   );
 }

@@ -51,6 +51,7 @@ export interface StatLine {
   min: number; pts: number; fgm: number; fga: number; tpm: number; tpa: number;
   ftm: number; fta: number; oreb: number; dreb: number; ast: number;
   stl: number; blk: number; tov: number; pf: number;
+  /** on-court plus-minus (final box only) */ pm?: number;
 }
 
 export interface GameResult {

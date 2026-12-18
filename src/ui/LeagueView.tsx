@@ -33,10 +33,12 @@ export function useSeason(lg: League, opts: { mine?: string; persist: () => void
     }
     setLastDay(played); setBusy(null); refresh();
   };
-  const sim = (kind: 'day' | 'week' | 'phase') => {
+  const myGameToday = () => !!opts.mine && todayGames(lg).some(x => !x.game.score && mine(x.game));
+  const sim = (kind: 'day' | 'week' | 'phase' | 'mine') => {
     const phase = lg.phase;
     let d = 0;
-    return run(kind === 'day' ? () => d++ >= 1 : kind === 'week' ? () => d++ >= 7 : () => lg.phase !== phase);
+    // "my game": play through to the next day my team plays, and stop there so I can watch it
+    return run(kind === 'day' ? () => d++ >= 1 : kind === 'week' ? () => d++ >= 7 : kind === 'mine' ? () => d++ > 0 && myGameToday() : () => lg.phase !== phase);
   };
   const nextDay = () => { const played = lg.days[lg.day]; advance(lg); opts.afterDay?.(played); refresh(); };
   const watchGame = (item: (typeof today)[number]) => {
@@ -57,7 +59,7 @@ export function useSeason(lg: League, opts: { mine?: string; persist: () => void
       </main>
     ) : null;
   const pending = lg.phase === 'regular' ? today.filter(x => !x.game.score) : today;
-  return { lg, mineId: opts.mine, busy, today, pending, lastDay, mine, sim, nextDay, watchGame, openBox, overlay, refresh };
+  return { lg, mineId: opts.mine, myGameToday, busy, today, pending, lastDay, mine, sim, nextDay, watchGame, openBox, overlay, refresh };
 }
 export type SeasonState = ReturnType<typeof useSeason>;
 
@@ -68,6 +70,7 @@ export function SimBar({ s }: { s: SeasonState }) {
   return (
     <div className="simbar">
       <button className="primary" disabled={!!s.busy} onClick={() => s.sim('day')}>Sim day</button>
+      {s.mineId && <button disabled={!!s.busy || s.myGameToday()} onClick={() => s.sim('mine')}>My game</button>}
       <button disabled={!!s.busy} onClick={() => s.sim('week')}>Week</button>
       <button disabled={!!s.busy} onClick={() => s.sim('phase')}>{lg.phase === 'regular' ? 'To playoffs' : 'To end'}</button>
       {lg.phase === 'regular' && s.pending.length === 0 && !s.busy && <button onClick={s.nextDay}>Next day</button>}

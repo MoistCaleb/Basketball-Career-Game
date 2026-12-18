@@ -8,7 +8,9 @@ export interface Series { id: string; a: string | null; b: string | null; sa?: n
 export interface Bracket { id: string; name: string; roundNames: string[]; rounds: Series[][]; champ?: string }
 export interface Conf { name: string; teams: string[] }
 export interface Rec { w: number; l: number; cw: number; cl: number; pf: number; pa: number; strk: number }
-export interface Totals { gp: number; min: number; pts: number; reb: number; ast: number; stl: number; blk: number; tov: number; fgm: number; fga: number; tpm: number; tpa: number; ftm: number; fta: number }
+export interface Totals { gp: number; min: number; pts: number; reb: number; ast: number; stl: number; blk: number; tov: number; fgm: number; fga: number; tpm: number; tpa: number; ftm: number; fta: number; pm?: number; oreb?: number; pf?: number }
+/** One game for a tracked player: [day, opp abbr, home 1/0, won 1/0, team pts, opp pts, min, pts, reb, ast, stl, blk, tov, fgm, fga, tpm, tpa, ftm, fta, pm, playoff 1/0] */
+export type LogRow = [number, string, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number];
 export type Phase = 'regular' | 'conf' | 'playoffs' | 'done';
 
 export interface League {
@@ -21,6 +23,8 @@ export interface League {
   best?: Record<string, [number, string, string, string]>;
   /** injuries this season: [day, player id, games] */
   inj?: [number, string, number][];
+  /** a player whose every game is logged (the user) */
+  track?: string; log?: LogRow[];
 }
 export const GAME_STATS = ['pts', 'reb', 'ast', 'stl', 'blk', 'tpm'] as const;
 
@@ -144,6 +148,7 @@ export function simGame(lg: League, g: Game): GameResult {
 export function record(lg: League, item: { game: Game; series?: Series }, res: GameResult) {
   const g = item.game;
   bests(lg, res);
+  logGame(lg, g, res, !!item.series);
   injuries(lg, g, res);
   g.score = res.score; g.ot = res.events[res.events.length - 1].period > res.config.periods;
   const homeWon = res.score[0] > res.score[1];
@@ -166,7 +171,16 @@ export function record(lg: League, item: { game: Game; series?: Series }, res: G
     const t = (lg.stats[pid] ??= { gp: 0, min: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0 });
     t.gp++; t.min += s.min; t.pts += s.pts; t.reb += s.oreb + s.dreb; t.ast += s.ast; t.stl += s.stl; t.blk += s.blk; t.tov += s.tov;
     t.fgm += s.fgm; t.fga += s.fga; t.tpm += s.tpm; t.tpa += s.tpa; t.ftm += s.ftm; t.fta += s.fta;
+    t.pm = (t.pm ?? 0) + (s.pm ?? 0); t.oreb = (t.oreb ?? 0) + s.oreb; t.pf = (t.pf ?? 0) + s.pf;
   }
+}
+
+function logGame(lg: League, g: Game, res: GameResult, playoff: boolean) {
+  const id = lg.track, s = id && res.box[id];
+  if (!s || !s.min) return;
+  const k = res.teams[0].players.some(p => p.id === id) ? 0 : 1;
+  const opp = res.teams[1 - k].abbr;
+  (lg.log ??= []).push([lg.day, opp, k === 0 ? 1 : 0, res.score[k] > res.score[1 - k] ? 1 : 0, res.score[k], res.score[1 - k], s.min, s.pts, s.oreb + s.dreb, s.ast, s.stl, s.blk, s.tov, s.fgm, s.fga, s.tpm, s.tpa, s.ftm, s.fta, s.pm ?? 0, playoff ? 1 : 0]);
 }
 
 function bests(lg: League, res: GameResult) {
