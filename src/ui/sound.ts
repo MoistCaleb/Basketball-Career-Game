@@ -27,6 +27,7 @@ function init() {
   white = a.createBuffer(1, n, a.sampleRate); brown = a.createBuffer(1, n, a.sampleRate);
   const w = white.getChannelData(0), b = brown.getChannelData(0); let last = 0;
   for (let i = 0; i < n; i++) { const r = Math.random() * 2 - 1; w[i] = r; last = (last + 0.02 * r) / 1.02; b[i] = last * 3.5; }
+  void renderCrowd(22050).then(() => { if (inGame > 0) { crowdBed.stop(); crowdBed.start(); } });
   return a;
 }
 /** Context for sound effects, or null when muted. */
@@ -92,25 +93,15 @@ export const sfx = {
     const t = a.currentTime, lp = filt(a, 'lowpass', 1600); lp.connect(env(a, 0.09, 0.015, 0.75, 0.15, t, sfxBus, 0.8));
     for (const fq of [196, 198.5, 392, 294]) osc(a, 'sawtooth', fq, t, 1).connect(lp);
   },
-  /** cheer: a swell of voices; size 0..1 */
+  /** cheer: a crowd of voices and claps; size 0..1 */
   cheer(size = 0.6) {
-    const a = ac(); if (!a || !gate('cheer', 0.9)) return;
-    const t = a.currentTime, len = 1.2 + size * 1.6;
-    noise(a, brown, t, len * 1.4).connect(filt(a, 'lowpass', 450)).connect(env(a, 0.14 + size * 0.12, len * 0.18, len * 0.3, len * 0.7, t, sfxBus, 0.6));
-    for (const f of [700, 1150, 1800]) {
-      const tr = a.createGain(); tr.gain.value = 0.6;
-      const lfo = osc(a, 'sine', 4 + Math.random() * 5, t, len * 1.4), lg = a.createGain(); lg.gain.value = 0.35; lfo.connect(lg).connect(tr.gain);
-      noise(a, white, t, len * 1.4).connect(filt(a, 'bandpass', f * (0.9 + Math.random() * 0.2), 1.5)).connect(tr).connect(env(a, 0.03 + size * 0.03, len * 0.15, len * 0.3, len * 0.7, t, sfxBus, 0.8));
-    }
+    const a = ac(); if (!a || !CROWD.cheer || !gate('cheer', 0.9)) return;
+    play(a, CROWD.cheer, 0.35 + size * 0.65, 0.5, 0.92 + Math.random() * 0.16);
   },
   /** "ooooh": voices that fall in pitch (blocks, near misses, losses) */
   ooh() {
-    const a = ac(); if (!a || !gate('ooh', 1.2)) return;
-    const t = a.currentTime;
-    for (const [f, q] of [[520, 6], [900, 5]] as const) {
-      const bp = filt(a, 'bandpass', f, q); bp.frequency.setValueAtTime(f, t); bp.frequency.exponentialRampToValueAtTime(f * 0.7, t + 1.1);
-      noise(a, white, t, 1.5).connect(bp).connect(env(a, 0.26, 0.12, 0.35, 0.7, t, sfxBus, 0.7));
-    }
+    const a = ac(); if (!a || !CROWD.ooh || !gate('ooh', 1.2)) return;
+    play(a, CROWD.ooh, 0.8, 0.5, 0.95 + Math.random() * 0.1);
   },
   /** small UI tick */
   tap() {
@@ -163,29 +154,99 @@ function bell(a: AudioContext, f: number, at: number, v: number) {
   c.connect(env(a, v, 0.004, 0, 0.9, at, sfxBus, 0.6));
 }
 
-/** Crowd ambience during games. level 0..1. */
-let bed: { g: GainNode; stop: () => void } | null = null;
+/** Crowd ambience during games: a calm babble and an excited layer, crossfaded by level 0..1. */
+let bed: { calm: GainNode; hot: GainNode; stop: () => void } | null = null;
 export const crowdBed = {
   start() {
-    const a = ac(); if (!a || bed) return;
-    const g = a.createGain(); g.gain.value = 0.0001; g.connect(sfxBus);
-    const s = a.createGain(); s.gain.value = 0.5; g.connect(s).connect(verbSend);
-    const src: AudioBufferSourceNode[] = [];
-    const mk = (buf: AudioBuffer, f: BiquadFilterType, fq: number, q: number, v: number) => {
-      const n = a.createBufferSource(); n.buffer = buf; n.loop = true; n.start(0, Math.random() * 2);
-      const vg = a.createGain(); vg.gain.value = v;
-      n.connect(filt(a, f, fq, q)).connect(vg).connect(g); src.push(n);
+    const a = ac(); if (!a || bed || !CROWD.calm) return;
+    const mk = (buf: AudioBuffer) => {
+      const g = a.createGain(); g.gain.value = 0.0001; g.connect(sfxBus);
+      const w = a.createGain(); w.gain.value = 0.35; g.connect(w).connect(verbSend);
+      const n = a.createBufferSource(); n.buffer = buf; n.loop = true; n.start(0, Math.random() * buf.duration); n.connect(g);
+      return { g, n };
     };
-    mk(brown, 'lowpass', 380, 0.7, 1);
-    mk(white, 'bandpass', 800, 0.9, 0.12);
-    mk(white, 'bandpass', 1500, 1.2, 0.06);
-    bed = { g, stop: () => { const t = a.currentTime; g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0.0001, t, 0.3); setTimeout(() => src.forEach(x => x.stop()), 1500); } };
+    const c = mk(CROWD.calm), h = mk(CROWD.hot ?? CROWD.calm);
+    bed = { calm: c.g, hot: h.g, stop: () => { const t = a.currentTime; for (const g of [c.g, h.g]) { g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0.0001, t, 0.3); } setTimeout(() => { c.n.stop(); h.n.stop(); }, 1500); } };
     crowdBed.level(0.2);
   },
-  level(x: number) { if (!bed || !A) return; bed.g.gain.setTargetAtTime(0.03 + x * 0.16, A.currentTime, 0.6); },
+  level(x: number) {
+    if (!bed || !A) return;
+    const t = A.currentTime;
+    bed.calm.gain.setTargetAtTime(0.16 + 0.12 * (1 - x), t, 0.6);
+    bed.hot.gain.setTargetAtTime(Math.max(0.0001, (x - 0.3) * 0.65), t, 0.6);
+  },
   stop() { bed?.stop(); bed = null; },
 };
 
+// ---------- crowd voices: pre-rendered once from hundreds of synthetic vowel "voices" ----------
+const VOWEL: Record<string, [number, number, number]> = { a: [800, 1150, 2900], e: [450, 1700, 2600], i: [320, 2200, 3000], o: [480, 820, 2800], u: [340, 720, 2500] };
+type Grain = { t: number; dur: number; f0: number; glide: number; v: string; amp: number; att: number };
+const CROWD: { calm?: AudioBuffer; hot?: AudioBuffer; cheer?: AudioBuffer; ooh?: AudioBuffer } = {};
+let rendering = false;
+async function render(len: number, grains: Grain[], claps: number[], wrap: boolean, sr: number) {
+  const extra = wrap ? 1 : 0, o = new OfflineAudioContext(2, Math.ceil((len + extra) * sr), sr);
+  const outG = o.createGain(); outG.connect(o.destination);
+  const voice = (g: Grain, t0: number) => {
+    const src = o.createOscillator(); src.type = 'sawtooth';
+    src.frequency.setValueAtTime(g.f0, t0);
+    src.frequency.linearRampToValueAtTime(g.f0 * g.glide, t0 + g.dur);
+    const vib = o.createOscillator(), vg = o.createGain(); vib.frequency.value = 4 + Math.random() * 3; vg.gain.value = g.f0 * 0.02; vib.connect(vg).connect(src.frequency);
+    const env = o.createGain(), pan = o.createStereoPanner(); pan.pan.value = Math.random() * 1.8 - 0.9;
+    env.gain.setValueAtTime(0, t0); env.gain.linearRampToValueAtTime(g.amp, t0 + g.att); env.gain.setValueAtTime(g.amp, t0 + g.dur * 0.6); env.gain.linearRampToValueAtTime(0, t0 + g.dur);
+    const [f1, f2, f3] = VOWEL[g.v], sh = 0.9 + Math.random() * 0.25;
+    for (const [f, gain] of [[f1, 1], [f2, 0.6], [f3, 0.2]] as const) { const bp = o.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f * sh; bp.Q.value = 7; const fg = o.createGain(); fg.gain.value = gain; src.connect(bp).connect(fg).connect(env); }
+    env.connect(pan).connect(outG);
+    const st = t0, en = t0 + g.dur + 0.05;
+    src.start(st); vib.start(st); src.stop(en); vib.stop(en);
+  };
+  for (const g of grains) voice(g, g.t);
+  // claps: short bright noise bursts
+  const nb = o.createBuffer(1, Math.ceil(sr * 0.03), sr), d = nb.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 4);
+  for (const t of claps) {
+    const s = o.createBufferSource(); s.buffer = nb; s.playbackRate.value = 0.8 + Math.random() * 0.5;
+    const bp = o.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1100 + Math.random() * 1400; bp.Q.value = 1.2;
+    const g = o.createGain(); g.gain.value = 0.25 + Math.random() * 0.35; const pan = o.createStereoPanner(); pan.pan.value = Math.random() * 1.8 - 0.9;
+    s.connect(bp).connect(g).connect(pan).connect(outG); s.start(t);
+  }
+  let buf = await o.startRendering();
+  if (wrap) { // fold the overhang onto the start so the loop is seamless
+    const n = Math.ceil(len * sr), cut = new AudioBuffer({ numberOfChannels: 2, length: n, sampleRate: sr });
+    for (let ch = 0; ch < 2; ch++) { const src = buf.getChannelData(ch), dst = cut.getChannelData(ch); dst.set(src.subarray(0, n)); for (let i = n; i < src.length; i++) dst[i - n] += src[i]; }
+    buf = cut;
+  }
+  let peak = 0; for (let ch = 0; ch < 2; ch++) for (const v of buf.getChannelData(ch)) peak = Math.max(peak, Math.abs(v));
+  if (peak > 0) for (let ch = 0; ch < 2; ch++) { const c = buf.getChannelData(ch); for (let i = 0; i < c.length; i++) c[i] *= 0.9 / peak; }
+  return buf;
+}
+const R = (a: number, b: number) => a + Math.random() * (b - a);
+const pick = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
+async function renderCrowd(sr: number) {
+  if (rendering) return; rendering = true;
+  try {
+    const V = Object.keys(VOWEL);
+    // ooh: everyone at once, falling
+    const ooh: Grain[] = Array.from({ length: 120 }, () => ({ t: R(0, 0.18), dur: R(0.9, 1.5), f0: R(180, 340), glide: R(0.62, 0.78), v: pick(['o', 'u', 'o']), amp: R(0.3, 0.7), att: R(0.08, 0.2) }));
+    CROWD.ooh = await render(1.8, ooh, [], false, sr);
+    // cheer: a burst of rising "yeah"s and "woo"s plus applause
+    const cheer: Grain[] = Array.from({ length: 170 }, () => { const t = Math.abs(R(-0.25, 0.5)); return { t, dur: R(0.8, 2.4), f0: R(190, 480), glide: R(1.05, 1.35), v: pick(['a', 'e', 'o', 'u', 'a']), amp: R(0.25, 0.7), att: R(0.08, 0.3) }; });
+    CROWD.cheer = await render(3.4, cheer, Array.from({ length: 240 }, () => R(0.3, 3.1)), false, sr);
+    // calm: sparse chatter, short syllables at speaking pitch
+    const calm: Grain[] = Array.from({ length: 260 }, () => ({ t: R(0, 6), dur: R(0.12, 0.35), f0: R(95, 240), glide: R(0.85, 1.12), v: pick(V), amp: R(0.2, 0.6), att: 0.03 }));
+    CROWD.calm = await render(6, calm, Array.from({ length: 10 }, () => R(0, 6)), true, sr);
+    if (inGame > 0) crowdBed.start();
+    // hot: dense, longer, higher shouts, steady clapping
+    const hot: Grain[] = Array.from({ length: 300 }, () => ({ t: R(0, 5), dur: R(0.3, 0.9), f0: R(170, 420), glide: R(0.95, 1.2), v: pick(['a', 'e', 'o', 'a', 'u']), amp: R(0.2, 0.6), att: R(0.05, 0.15) }));
+    CROWD.hot = await render(5, hot, Array.from({ length: 180 }, () => R(0, 5)), true, sr);
+  } catch (e) { console.warn('crowd render failed', e); }
+}
+/** Play a pre-rendered clip. */
+function play(a: AudioContext, buf: AudioBuffer, vol: number, wet: number, rate = 1) {
+  const s = a.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate;
+  const g = a.createGain(); g.gain.value = vol * 0.5; g.connect(sfxBus);
+  const w = a.createGain(); w.gain.value = wet; g.connect(w).connect(verbSend);
+  s.connect(g); s.start();
+}
 // ---------- music: generative lo-fi beat ----------
 const CH: Record<string, number[]> = { M7: [0, 4, 7, 11], m7: [0, 3, 7, 10], m9: [0, 3, 10, 14], M9: [0, 4, 11, 14], d9: [0, 4, 10, 14], m11: [0, 3, 10, 17] };
 const PROGS: [number, string][][] = [
@@ -273,3 +334,4 @@ export function initAudio() {
   }, { capture: true });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { music.stop(); } else music.play(); });
 }
+export const crowdReady = () => Object.keys(CROWD).filter(k => CROWD[k as keyof typeof CROWD]);
