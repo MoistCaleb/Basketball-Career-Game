@@ -277,7 +277,7 @@ button.on { border-color: var(--accent); color: var(--accent); }
   .career .top { grid-row: 1; padding-top: 20px; position: static; } .career .top h1 { display: none; } .career .top small { font-size: 14px; } .career .top .ghost { display: none; }
   .career .simbar { grid-row: 2; top: 0; padding: 8px 0 12px; } .career .content { grid-row: 3; }
   .wideoff.col { display: none !important; }
-  .career .bnav { grid-column: 3; grid-row: 1 / span 3; position: fixed; top: 50%; transform: translateY(-50%); left: auto; right: max(14px, env(safe-area-inset-right)); bottom: auto; width: 72px; height: auto; margin-top: 0; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0; border: 1px solid var(--line); border-radius: 36px; background: #24252b; }
+  .career .bnav { grid-column: 3; grid-row: 1 / span 3; position: fixed; top: auto; transform: none; left: auto; right: 14px; bottom: max(18px, env(safe-area-inset-bottom)); width: 72px; height: auto; margin-top: 0; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0; border: 1px solid var(--line); border-radius: 36px; background: #24252b; }
   .career .bnav button { flex: 0 0 auto; width: 56px; height: 56px; padding: 0; border-radius: 50%; display: grid; place-items: center; align-content: center; gap: 0; font-size: 10px; }
   .career .bnav button.on { background: rgba(255, 138, 42, .16); }
   .career .bnav button span { font-size: 10px; }
