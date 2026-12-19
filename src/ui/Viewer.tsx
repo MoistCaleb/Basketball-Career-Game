@@ -6,6 +6,7 @@ import type { Defense, GameEvent, GameResult, Play, Tactic } from '../sim/types'
 import { BoxScore } from './BoxScore';
 import { drawCourt } from './court';
 import { buildFx } from './fx';
+import { sfx } from './sound';
 
 const SPEEDS = [2, 4, 8, 16];
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -32,7 +33,12 @@ function highlights(g: GameResult, evVt: number[]) {
   return out;
 }
 
-export function Viewer({ game: initial, onExit, coach, clutch }: { game: GameResult; onExit: (final: GameResult) => void; coach?: Coach; clutch?: Coach & { id: string } }) {
+/** Extras for your own games: a hype intro, your id and your signature move's shot type. */
+export interface Flair { hype?: string; me?: string; sig?: { shot: string; name: string } }
+
+export function Viewer({ game: initial, onExit, coach, clutch, flair }: { game: GameResult; onExit: (final: GameResult) => void; coach?: Coach; clutch?: Coach & { id: string }; flair?: Flair }) {
+  const [hype, setHype] = useState(!!flair?.hype);
+  const [pop, setPop] = useState<{ text: string; k: number } | null>(null);
   const [game, setGame] = useState(initial);
   const [plan, setPlan] = useState<Tactic[]>(coach?.plan ?? clutch?.plan ?? []);
   const [cl, setCl] = useState<{ ev: number; kind?: Play['kind'] } | null>(null);
@@ -45,7 +51,7 @@ export function Viewer({ game: initial, onExit, coach, clutch }: { game: GameRes
   const vt = useRef(0);
   const set = getSettings();
   const [speed, setSpeed] = useState(set.speed);
-  const [playing, setPlaying] = useState(true);
+  const [playing, setPlaying] = useState(!flair?.hype);
   const [hlOn, setHlOn] = useState(false);
   const [ev, setEv] = useState(0);
   const [gt, setGt] = useState(0);
@@ -81,6 +87,17 @@ export function Viewer({ game: initial, onExit, coach, clutch }: { game: GameRes
             break;
           }
         }
+        if (playing && st.ev > lastEv && st.ev - lastEv < 6) for (let i = lastEv + 1; i <= st.ev; i++) {
+          const x = game.events[i];
+          if (x.type === 'shot' && x.made) {
+            const close = x.period >= game.config.periods && clockAt(game, x.period, x.t) <= 60 && Math.abs(x.score[0] - x.score[1]) <= 3;
+            close ? sfx.crowd(1.2) : sfx.swish();
+            if (flair?.me && x.p === flair.me) {
+              if (flair.sig && x.shot === flair.sig.shot) setPop({ text: flair.sig.name, k: i });
+              else if (close) setPop({ text: 'CLUTCH', k: i });
+            }
+          } else if (x.type === 'periodEnd' || x.type === 'final') sfx.buzzer();
+        }
         lastEv = st.ev; setEv(st.ev);
       }
       const sec = Math.floor(st.gt);
@@ -90,7 +107,8 @@ export function Viewer({ game: initial, onExit, coach, clutch }: { game: GameRes
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [replay, fx, playing, speed, end, game, nums, hlOn, hl, clutch]);
+  }, [replay, fx, playing, speed, end, game, nums, hlOn, hl, clutch, flair]);
+  useEffect(() => { if (!pop) return; const t = setTimeout(() => setPop(null), 1600); return () => clearTimeout(t); }, [pop]);
 
   const e = game.events[Math.min(ev, game.events.length - 1)];
   const box = useMemo(() => (done ? game.box : boxFromEvents(game.events, ev + 1)), [ev, done, game]);
@@ -99,6 +117,8 @@ export function Viewer({ game: initial, onExit, coach, clutch }: { game: GameRes
   const pLabel = e.period > periods ? `OT${e.period - periods}` : periods === 2 ? `H${e.period}` : `Q${e.period}`;
   const [h, a] = game.teams;
   const sc = shotClockAt(game, ev, gt);
+  const left = clockAt(game, e.period, gt), margin = Math.abs(e.score[0] - e.score[1]);
+  const crowd = e.period >= periods && left <= 240 && margin <= 8 ? Math.round(Math.min(100, (1 - left / 240) * 55 + (8 - margin) * 6)) : 0;
   const cur = plan[plan.length - 1] ?? BASE;
   const apply = (x: Partial<Tactic>) => {
     if (!coach || done) return;
@@ -125,7 +145,10 @@ export function Viewer({ game: initial, onExit, coach, clutch }: { game: GameRes
         <div className="clock">{e.type === 'final' ? 'FINAL' : <>{pLabel} <span>{fmt(clockAt(game, e.period, gt))}</span>{sc !== null && <em className={sc < 5 ? 'low' : ''}>{Math.ceil(sc)}</em>}</>}</div>
         <div className="team"><b>{e.score[1]}</b>{a.abbr}<span className="dot ring" style={{ borderColor: a.color }} /></div>
       </header>
-      <div className="court"><canvas ref={cv} />{cl && <ClutchPrompt g={game} e={game.events[cl.ev]} side={clutch!.side} kind={cl.kind} pick={k => setCl({ ...cl, kind: k })} go={callPlay} skip={() => { setCl(null); setPlaying(true); }} />}</div>
+      <div className="court"><canvas ref={cv} />
+        {hype && <div className="hype" onClick={() => { setHype(false); setPlaying(true); sfx.crowd(2); }}><small>{h.name} vs {a.name}</small><b>{flair!.hype}</b><button className="primary">Tip off</button></div>}
+        {pop && <div key={pop.k} className="sigpop">{pop.text}</div>}
+        {crowd > 0 && !done && <div className="crowd" title="Crowd"><i style={{ height: `${crowd}%` }} /><small>🔊</small></div>}{cl && <ClutchPrompt g={game} e={game.events[cl.ev]} side={clutch!.side} kind={cl.kind} pick={k => setCl({ ...cl, kind: k })} go={callPlay} skip={() => { setCl(null); setPlaying(true); }} />}</div>
       <div className="controls">
         <button onClick={() => { if (done) vt.current = 0; setPlaying(!playing || done); }}>{playing ? '❚❚' : '▶'}</button>
         <div className="seg">

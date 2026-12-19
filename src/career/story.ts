@@ -71,6 +71,10 @@ export const EVENTS: EventDef[] = [
   { id: 'demand', lv: ['pro'], text: () => 'The front office asks what it would take to contend this year.', opts: [
     { label: 'Get me a star', note: 'They make calls.', fx: { star: true, chem: -2 } },
     { label: 'Trust the young guys', note: 'Your teammates hear about it.', fx: { chem: 6, morale: 1 } }] },
+  { id: 'press', text: a => a, opts: [
+    { label: 'Stay humble', note: '"It\'s all about the team." The coach nods.', fx: { trust: 3, chem: 3 } },
+    { label: 'Be confident', note: '"I know what I can do." Fans eat it up.', fx: { fame: 3, morale: 3 } },
+    { label: 'Talk trash', note: '"They can\'t guard me." It\'s everywhere by morning.', fx: { fame: 5, morale: 2, trust: -3, chem: -2 } }] },
   { id: 'camp', lv: ['pro'], text: () => 'You\'re asked to host a youth camp in your hometown.', opts: [
     { label: 'Host it ($80K)', note: 'Goodwill and headlines.', fx: { cash: -80e3, fame: 3, morale: 3 } },
     { label: 'Not this year', note: 'You keep your summer.', fx: {} }] },
@@ -83,7 +87,7 @@ export const eventDef = (p: Pending, inj?: Injury | null) => (p.id === 'inj' && 
 
 /** Pick a fitting event for the moment. */
 export function rollEvent(st: Story, rng: Rng, level: 'hs' | 'college' | 'pro', mates: WPlayer[], rival?: WPlayer): Pending | undefined {
-  const pool = EVENTS.filter(e => (!e.lv || e.lv.includes(level)) && !st.seenEvents.slice(-6).includes(e.id) && (e.id !== 'trashtalk' || rival) && (e.id !== 'mentor' || mates.some(m => m.age >= 30)));
+  const pool = EVENTS.filter(e => e.id !== 'press' && (!e.lv || e.lv.includes(level)) && !st.seenEvents.slice(-6).includes(e.id) && (e.id !== 'trashtalk' || rival) && (e.id !== 'mentor' || mates.some(m => m.age >= 30)));
   if (!pool.length || !mates.length) return;
   const e = pool[rng.int(0, pool.length - 1)];
   const vet = mates.filter(m => m.age >= 30).sort((a, b) => ovr(b) - ovr(a))[0];

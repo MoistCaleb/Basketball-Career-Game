@@ -1,4 +1,5 @@
 import { Badges, Legacy, SkillPoints } from './FunViews';
+import { TrophyRoom } from './Stim';
 import { Timeline, shareCard } from './Timeline';
 import { storyOf } from '../career/career';
 import { AdvTable, Similar } from './Advanced';
@@ -33,7 +34,7 @@ export function Ratings({ p, gains }: { p: Player; gains?: Partial<Record<Rating
   );
 }
 
-export type PlayerSub = 'overview' | 'training' | 'ratings' | 'log' | 'career';
+export type PlayerSub = 'overview' | 'training' | 'ratings' | 'log' | 'career' | 'trophies';
 export function PlayerCard({ c, onChange, view = 'overview', setView, onPlayer }: { c: Career; onChange: () => void; view?: PlayerSub; setView?: (v: PlayerSub) => void; onPlayer?: (id: string) => void }) {
   const show = (v: PlayerSub) => !setView || view === v;
   const d = c.dev;
@@ -45,7 +46,7 @@ export function PlayerCard({ c, onChange, view = 'overview', setView, onPlayer }
         <div className="ovr"><b>{ovr(p)}</b><small>OVR</small></div>
         <div><h2>#{p.num} {p.name}</h2><small>{p.pos} · {ft(p.height)} · Age {p.age} · Potential {scoutGrade(c)} · {curveHint(d, p.age)}</small></div>
       </div>
-      {setView && <div className="seg subnav">{(['overview', 'training', 'ratings', 'log', 'career'] as PlayerSub[]).map(k => <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{k === 'log' ? 'Games' : k[0].toUpperCase() + k.slice(1)}</button>)}</div>}
+      {setView && <div className="seg subnav">{(['overview', 'training', 'ratings', 'log', 'career', 'trophies'] as PlayerSub[]).map(k => <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{k === 'log' ? 'Games' : k[0].toUpperCase() + k.slice(1)}</button>)}</div>}
       {show('overview') && <>
       <div className="statrow">
         {[['GP', s?.gp ?? 0], ['MIN', s ? (s.min / s.gp).toFixed(1) : '–'], ['PTS', s ? (s.pts / s.gp).toFixed(1) : '–'], ['REB', s ? (s.reb / s.gp).toFixed(1) : '–'], ['AST', s ? (s.ast / s.gp).toFixed(1) : '–'], ['FG%', s?.fga ? ((s.fgm / s.fga) * 100).toFixed(0) : '–'], ['3P%', s?.tpa ? ((s.tpm / s.tpa) * 100).toFixed(0) : '–']].map(([k, v]) => (
@@ -127,6 +128,7 @@ export function PlayerCard({ c, onChange, view = 'overview', setView, onPlayer }
           {onPlayer && <Similar w={c.world} p={c.world.players.me ?? c.player} onPlayer={onPlayer} />}
         </>
       )}
+      {show('trophies') && <TrophyRoom c={c} />}
     </section>
   );
 }

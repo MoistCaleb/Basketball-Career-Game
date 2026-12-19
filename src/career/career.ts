@@ -63,6 +63,8 @@ export interface Career {
   alert?: string;
   /** the most recent draft, pick by pick, for draft night */
   draftNight?: DraftNight;
+  extDeal?: { amt: number; yrs: number; s: number; gone?: boolean };
+  neg?: { which: string; s: number; round: number; msg?: string; done?: boolean };
   nextSeed?: number;
   draft?: { pick: number | null; team: string };
   news: string[];
@@ -202,6 +204,7 @@ export function spendSp(c: Career, k: RatingKey) {
   const f = funOf(c), v = c.player.r[k], cost = FN.spCost(v);
   if (f.sp < cost || v >= 99) return;
   f.sp -= cost; c.player.r[k] = v + 1; c.dev.ceil[k] = Math.max(c.dev.ceil[k], v + 1);
+  FN.checkSigs(f, c.player.r); if (f.rSnap) f.rSnap[k] = v + 1; f.ovrSeen = ovr(c.player);
   syncPlayer(c);
 }
 export function setInstruction(c: Career, ins: FN.Fun['ins']) { funOf(c).ins = ins; syncPlayer(c); }
@@ -230,6 +233,8 @@ function powerWeek(c: Career, news: string[]) {
   const ranks = FN.powerRanks(lg);
   const prev = f.pr?.ranks;
   f.pr = { d: lg.day, ranks, prev };
+  const race = FN.mvpRace(lg, pid => c.world.players[pid]?.name ?? lg.teams.flatMap(t => t.players).find(p => p.id === pid)?.name ?? pid);
+  f.mvp = { d: lg.day, ...race, label: c.level === 'pro' ? 'MVP race' : 'Player of the Year race' };
   const r = ranks.indexOf(id) + 1, p = prev ? prev.indexOf(id) + 1 : 0;
   const top = lg.teams.find(t => t.id === ranks[0])!;
   if (r === 1 && p !== 1) news.push(`Power rankings: your ${myTeam(c).name} are #1.`);
@@ -237,6 +242,71 @@ function powerWeek(c: Career, news: string[]) {
 }
 
 /** One of your games just finished: streaks, instructions, big nights, clutch buckets. */
+/** Achievements, signature moves and level-ups: checked after games and at season's end. */
+export function funCheck(c: Career) {
+  const f = funOf(c);
+  const rows = [...(c.logs ?? []).flatMap(l => l.rows), ...(c.league.log ?? [])];
+  const pro = c.history.filter(h => h.level === 'pro');
+  const aw = (c.player.aw ?? []).map(x => x[1]);
+  FN.checkAch(f, { rows, aw, titles: pro.filter(h => h.result === 'Champion').length, gold: Object.values(f.badges).filter(t => t === 3).length, badges: Object.keys(f.badges).length,
+    careerPts: Math.round(pro.reduce((a, h) => a + h.pts * h.gp, 0)), seasons: pro.length, fame: lifeOf(c).fame, cash: lifeOf(c).cash, ovr: ovr(c.player), hof: !!c.player.hof, contests: aw.filter(k => k === 'DNK' || k === 'TPC').map(k => (k === 'DNK' ? 'dunk' : 'three')) }, c.world.year);
+  FN.checkSigs(f, c.player.r);
+  const o = ovr(c.player);
+  if (f.ovrSeen === undefined || !f.rSnap) { f.ovrSeen = o; f.rSnap = { ...c.player.r }; return; }
+  if (o > f.ovrSeen) {
+    const ups = (Object.keys(c.player.r) as RatingKey[]).filter(k => c.player.r[k] > (f.rSnap![k] ?? 0)).map(k => `${k.toUpperCase()} +${c.player.r[k] - f.rSnap![k]}`).slice(0, 6);
+    (f.toasts ??= []).push({ k: 'level', title: `Level up: ${f.ovrSeen} → ${o} OVR`, body: ups.join(' · ') });
+    f.ovrSeen = o; f.rSnap = { ...c.player.r };
+  } else if (o < f.ovrSeen) { f.ovrSeen = o; f.rSnap = { ...c.player.r }; }
+}
+export function popToast(c: Career) { c.fun?.toasts?.shift(); }
+/** Shooting drill on a practice day: 0-10 makes turn into extra growth. */
+export function drill(c: Career, makes: number, kind: 'shoot' | 'handle') {
+  const f = funOf(c);
+  if (f.drill === c.league.day) return;
+  f.drill = c.league.day;
+  const keys: RatingKey[] = kind === 'shoot' ? ['mid', 'three', 'ft'] : ['handle', 'pass', 'spd'];
+  for (const k of keys) c.dev.xp[k] += makes * 0.045;
+  c.news.unshift(`Practice drill: ${makes}/10. ${makes >= 8 ? 'Coaches are buzzing.' : makes >= 5 ? 'Solid work.' : 'Rough day in the gym.'}`);
+  if (makes >= 8) c.trust = clamp100((c.trust ?? 50) + 1);
+}
+/** All-Star Saturday results. */
+export function contestResult(c: Career, kind: 'three' | 'dunk', mine: number, field: number[]) {
+  const f = funOf(c), won = mine > Math.max(...field);
+  (f.contest ??= { s: c.season }).done = [...(f.contest.done ?? []), kind];
+  const name = kind === 'three' ? '3-point contest' : 'dunk contest';
+  if (won) {
+    (c.player.aw ??= []).push([c.world.year, kind === 'three' ? 'TPC' : 'DNK']);
+    lifeOf(c).fame = clamp100(lifeOf(c).fame + 4);
+    moment(c, `Wins the ${name}`, 'award');
+    (f.toasts ??= []).push({ k: 'title', title: `${name[0].toUpperCase()}${name.slice(1)} champion!`, body: `${mine} beats the field (${Math.max(...field)}).` });
+    c.news.unshift(`You win the ${name} with ${mine}!`);
+  } else c.news.unshift(`${name[0].toUpperCase()}${name.slice(1)}: your ${mine} falls short of ${Math.max(...field)}.`);
+  funCheck(c);
+}
+/** Haggle over a contract: 'ext' for the extension, or a free-agent team id. */
+export function negotiate(c: Career, which: string, pct: number) {
+  const rng = new Rng((c.seed + c.season * 53 + (c.neg?.round ?? 0) * 7 + which.length) >>> 0);
+  const n = c.neg?.which === which && c.neg.s === c.season ? c.neg : (c.neg = { which, s: c.season, round: 0 });
+  if (n.done) return n;
+  const base = which === 'ext' ? extensionOffer(c)?.amt : c.faOffers?.find(o => o.team === which)?.amt;
+  if (!base) return n;
+  const ask = base * (1 + pct);
+  const ans = FN.counter(ask, base, n.round, () => rng.next());
+  n.round++;
+  const cap = F.maxSalary(c.world.cba, c.player.yos + 1);
+  const set = (amt: number) => { amt = Math.min(cap, amt); if (which === 'ext') { c.extDeal = { ...(c.extDeal ?? extensionOffer(c)!), amt, s: c.season }; } else { const o = c.faOffers!.find(x => x.team === which)!; o.amt = amt; } };
+  if (ans === 'yes') { set(ask); n.msg = `They accept ${F.money(Math.min(cap, ask))}/yr.`; n.done = true; }
+  else if (ans === 'meet') { set(base * (1 + pct / 2)); n.msg = `They counter at ${F.money(Math.min(cap, base * (1 + pct / 2)))}/yr.`; if (n.round >= 3) n.done = true; }
+  else {
+    n.msg = 'They walk away from the table.'; n.done = true;
+    if (which === 'ext') c.extDeal = { amt: 0, yrs: 0, s: c.season, gone: true };
+    else if (c.faOffers!.length > 1) c.faOffers = c.faOffers!.filter(o => o.team !== which);
+    else n.msg = 'They\'re frustrated, but the offer stands.';
+  }
+  return n;
+}
+
 function funGames(c: Career, news: string[]) {
   const f = funOf(c), lg = c.league, s = lg.stats['me'];
   const rows = lg.log ?? [];
@@ -246,6 +316,14 @@ function funGames(c: Career, news: string[]) {
     const n = FN.streak(f, r, avg); if (n) news.push(n);
     f.clutch += r[22] ?? 0;
     if (FN.insMet(f.ins, r)) { c.trust = clamp100((c.trust ?? 50) + 0.8); if (rows.length % 5 === 0) news.push('Coach: "That\'s exactly what we asked for."'); }
+    {
+      const rr = new Rng((c.seed + c.season * 977 + (f.seen ?? 0) * 31) >>> 0);
+      const rv = storyOf(c).rival ? c.world.players[storyOf(c).rival!]?.name : undefined;
+      FN.pushPosts(f, FN.postsForGame(r, c.player.name, avg, c.season, () => rr.next(), rv));
+      const st = storyOf(c);
+      const pressWorthy = r[21] || r[7] >= Math.max(30, avg * 1.8) || (r[20] && rr.chance(0.35));
+      if (pressWorthy && !st.pending && rr.chance(0.7)) st.pending = { id: 'press', a: r[21] ? `Reporters swarm your locker after the game-winner ${r[2] ? 'vs' : 'at'} ${r[1]}. What's the message?` : r[20] ? `Postgame podium after a playoff game ${r[2] ? 'vs' : 'at'} ${r[1]}. A reporter asks about the series.` : `${r[7]} points tonight. The press room wants a quote.` };
+    }
     const big = FN.bigNight(r);
     if (big) {
       f.banner = { text: big, s: c.season, d: lg.day }; c.alert = big;
@@ -415,6 +493,8 @@ export function finishSeason(c: Career) {
   {
     const st = storyOf(c);
     for (const [, k] of won) moment(c, `${HONOR[k]} (${LEVEL_NAME[c.level]})`, 'award');
+    if (lg.champ === t.id) (funOf(c).toasts ??= []).push({ k: 'title', title: `${LEVEL_NAME[c.level]} champions!`, body: `${t.name} win it all.` });
+    for (const [, k] of won) if (['MVP', 'POY', 'MRB', 'FMVP', 'DPOY', 'ROY'].includes(k)) (funOf(c).toasts ??= []).push({ k: 'title', title: HONOR[k], body: `Year ${c.world.year}` });
     if (lg.champ === t.id && !won.some(([, k]) => ['CH', 'NC', 'SC'].includes(k))) moment(c, `${LEVEL_NAME[c.level]} champion with ${t.name}`, 'award');
     st.rivalTeam = undefined;
     for (const b of lg.brackets) for (const rd of b.rounds) for (const x of rd) {
@@ -446,6 +526,7 @@ export function finishSeason(c: Career) {
     f.recap = { s: c.season, title: `${LEVEL_NAME[c.level]} · Year ${c.yearAtLevel}`, lines, goals, badges: bad, sp };
     f.goals = undefined; f.hot = 0;
   }
+  funCheck(c);
   const before = ovr(c.player);
   const off = offseason(c.player, c.dev, c.potential, rng);
   c.potential = off.potential;
@@ -571,6 +652,7 @@ export function afterDay(c: Career, played: Game[]) {
   const news = dailyGrowth(c.player, c.dev, s && { gp: s.gp, min: s.min, pts: s.pts, reb: s.reb, ast: s.ast, stl: s.stl, blk: s.blk, tpm: s.tpm }, games, teamPlayed, rng, GPW[c.level], c.level, (0.85 + 0.3 * morale / 100) * Life.lifeDev(c.life) * PROG[c.diff?.prog ?? 'normal'] * (c.story?.mentor ? 1.06 : 1), Life.lifeInj(c.life) * FN.ironMult(c.fun) * (c.story?.nag ? 1.5 : 1) * (c.story?.load ? 0.7 : 1) * (1 + (c.fat ?? 0) / 120), kind === 'b2b' ? 'game' : kind, offRatio);
   if (teamPlayed && s?.gp) moraleTick(c, news);
   funGames(c, news);
+  if (teamPlayed) funCheck(c);
   if (!hurt && c.dev.injury) c.alert = `Injured: ${c.dev.injury.name}.`;
   if (lg.phase === 'regular' && lg.day % 7 === 0) powerWeek(c, news);
   storyDay(c, played, teamPlayed, news);
@@ -587,6 +669,9 @@ export function afterDay(c: Career, played: Game[]) {
     const mine = (c.player.aw ?? []).slice(before).map(x => x[1]);
     c.news.unshift(...news, ...(mine.includes('AS') ? [`You're an All-Star${mine.includes('ASMVP') ? ' and the All-Star Game MVP' : ''}!`] : []));
     c.alert = mine.includes('AS') ? 'All-Star weekend: you made the team!' : 'All-Star weekend.';
+    const three = mine.includes('AS') && c.player.r.three >= 70 || c.player.r.three >= 82;
+    const dunk = (mine.includes('AS') || c.player.r.spd >= 80) && c.player.r.ins >= 70 && c.player.r.spd >= 68;
+    if (three || dunk) { funOf(c).contest = { s: c.season, three, dunk }; c.news.unshift(`All-Star Saturday invite: ${[three && '3-point contest', dunk && 'dunk contest'].filter(Boolean).join(' and ')}.`); }
   }
   if (c.level === 'pro' && lg.phase === 'regular' && lg.day === Math.round(lg.days.length * 0.6) && c.deadline !== c.season) {
     c.deadline = c.season;
@@ -817,6 +902,7 @@ export function requestTrade(c: Career, on = true) {
 export function extensionOffer(c: Career) {
   const me = c.player, k = me.c;
   if (c.level !== 'pro' || c.step !== 'proChoice' || !k || k.yrs !== 2 || k.kind === 'two-way' || ovr(me) < 78) return null;
+  if (c.extDeal?.s === c.season) return c.extDeal.gone ? null : { amt: c.extDeal.amt, yrs: c.extDeal.yrs };
   const rng = new Rng((c.seed + c.season * 313) >>> 0);
   const amt = Math.min(F.maxSalary(c.world.cba, me.yos + 1), F.marketValue(c.world.cba, ovr(me) + (me.age <= 25 ? 1 : 0), me.age + 1, me.yos + 1) * rng.range(0.92, 1.0) * Life.AGENTS[lifeOf(c).agent].pay);
   return { amt, yrs: F.contractYears(me.age + 1, ovr(me), rng) + (me.age <= 26 ? 1 : 0) };

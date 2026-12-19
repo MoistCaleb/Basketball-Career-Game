@@ -15,7 +15,7 @@ export const HONOR: Record<string, string> = {
   CH: 'Pro champion', FMVP: 'Finals MVP',
   POY: 'College Player of the Year', FOY: 'Freshman of the Year', AA1: 'All-American 1st team', AA2: 'All-American 2nd team', NC: 'National champion',
   IG: 'International gold', IS: 'International silver', IB: 'International bronze', IMVP: 'International MVP',
-  SL: 'Summer league standout',
+  SL: 'Summer league standout', DNK: 'Dunk contest champion', TPC: '3-point contest champion',
   MRB: 'Mr. Basketball', ST1: 'All-State', SC: 'State champion',
 };
 /** list: [code, player id, name, team abbr] — names kept because school players may be forgotten later. */

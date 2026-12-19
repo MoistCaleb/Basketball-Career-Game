@@ -70,7 +70,7 @@ export default function App() {
       </div>
 
       <h2>Settings</h2>
-      <div className="list"><button className="card pick" onClick={() => setScreen('settings')}><b>Settings</b><small>Watch speed, play-by-play, difficulty</small></button></div>
+      <div className="list"><button className="card pick" onClick={() => setScreen('settings')}><b>Settings</b><small>Watch speed, play-by-play, sound, difficulty</small></button></div>
 
       <h2>Save data</h2>
       <div className="list">
@@ -105,6 +105,7 @@ function SettingsView({ career, onBack }: { career: Career | null; onBack: () =>
       <h2>Watching games</h2>
       <div className="card col"><b>Default speed</b>{seg([2, 4, 8, 16], s.speed, v => upd({ speed: v }), v => `${v}x`)}</div>
       <div className="card col"><b>Play-by-play feed</b><small className="dim">Text feed beside the court while you watch.</small>{seg(['on', 'off'], s.pbp ? 'on' : 'off', v => upd({ pbp: v === 'on' }), v => (v === 'on' ? 'On' : 'Off'))}</div>
+      <div className="card col"><b>Sound</b><small className="dim">Swishes, buzzers and the crowd.</small>{seg(['on', 'off'], s.sound ? 'on' : 'off', v => upd({ sound: v === 'on' }), v => (v === 'on' ? 'On' : 'Off'))}</div>
       <h2>Difficulty {career ? <small className="dim">· {career.player.name}</small> : null}</h2>
       {career ? <>
         <div className="card col"><b>Progression</b><small className="dim">How fast your player develops ({Math.round(PROG[d.prog] * 100)}% speed).</small>{seg(['easy', 'normal', 'hard'] as const, d.prog, v => setD({ prog: v }), v => v[0].toUpperCase() + v.slice(1))}</div>

@@ -1,10 +1,13 @@
 import { DraftNight } from './DraftNight';
+import { CountUp, ContestCard, ContestScreen, DrillCard, Feed, FeedCard, Haggle, MvpCard, Toasts } from './Stim';
+import { SIGS } from '../career/fun';
+import type { Series } from '../league/league';
 import { Banner, GoalsCard, HotTag, PowerCard, RecapCard, SeriesCard } from './FunViews';
 import { Timeline, shareCard } from './Timeline';
 import { useEffect, useState } from 'react';
 import { gamesPerTeam, phaseLabel, standings, confOf, type Game } from '../league/league';
 import {
-  afterDay, lifeOf, resolveEvent, acceptJob, acceptTv, upcoming, type DayKind, jobNextSeason, startBackgroundSim, goToCombine, doWorkout, careerTotals, chooseCollege, contractLabel, enterDraft, extensionOffer, ntcEligible, requestTrade, signExtension, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, signOffer, signTwoWay, simOtherLeagues, stageLabel, type Career,
+  afterDay, lifeOf, resolveEvent, acceptJob, acceptTv, upcoming, type DayKind, jobNextSeason, startBackgroundSim, goToCombine, doWorkout, careerTotals, chooseCollege, contractLabel, enterDraft, extensionOffer, ntcEligible, storyOf, requestTrade, signExtension, finishSeason, myTeam, nextProSeason, retire, scoutGrade, returnToSchool, saveCareer, signOffer, signTwoWay, simOtherLeagues, stageLabel, type Career,
 } from '../career/career';
 import { money } from '../world/finance';
 import { WorldView } from './WorldView';
@@ -36,12 +39,13 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   const [sec, setSec] = useState<Section>('home');
   const [psub, setPsub] = useState<PlayerSub>('overview');
   const [draftOpen, setDraftOpen] = useState(false);
+  const [contest, setContest] = useState<'three' | 'dunk' | null>(null);
   const [ssub, setSsub] = useState<SeasonSub>('scores');
   const [lnav, setLnav] = useState<LeagueNav>(() => leagueNav(c.level));
   const openPlayer = (id: string) => { setLnav({ ...leagueNav(c.world.players[id]?.lv ?? c.level), pid: id }); setSec('league'); };
   useEffect(() => { if (c.step === 'season') startBackgroundSim(c); }, [c, c.season, c.step]);
   const act = (f: (c: Career) => void) => { f(c); saveCareer(c); setV(v => v + 1); setSec('home'); };
-  const S = useSeason(c.league, { mine: c.job?.team ?? c.player.team ?? undefined, persist: () => saveCareer(c), afterDay: played => afterDay(c, played), halt: () => !!c.story?.pending, coach: c.job?.role === 'coach', player: c.job ? undefined : 'me', alert: () => { const a = c.alert; c.alert = undefined; return a; } });
+  const S = useSeason(c.league, { mine: c.job?.team ?? c.player.team ?? undefined, persist: () => saveCareer(c), afterDay: played => afterDay(c, played), halt: () => !!c.story?.pending, coach: c.job?.role === 'coach', player: c.job ? undefined : 'me', alert: () => { const a = c.alert; c.alert = undefined; return a; }, flair: item => flairFor(c, item) });
   const endSeason = async () => {
     setProg(0);
     await simOtherLeagues(c, setProg);
@@ -116,6 +120,7 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
       {(() => { const e = extensionOffer(c); return e && (
         <div className="card col ext"><b>Extension offer from the {t.name}</b><small className="dim">{e.yrs} more years at {money(ntc ? e.amt * 0.95 : e.amt)}/yr, starting now. Or play out your last year and test free agency.</small>
           {ntcEligible(c) && <label className="chk"><input type="checkbox" checked={ntc} onChange={x => setNtc(x.target.checked)} /> Include a no-trade clause (5% less)</label>}
+          <Haggle c={c} which="ext" bump={() => { saveCareer(c); setV(v => v + 1); }} />
           <button onClick={() => act(x => signExtension(x, ntc))}>Sign extension</button></div>
       ); })()}
       <div className="actions"><button className="primary" onClick={() => act(nextProSeason)}>Next season</button>
@@ -125,12 +130,13 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   else if (c.step === 'freeAgent') panel = (
     <div className="card col endp"><h3>Free agency</h3><p className="dim">Your contract is up. OVR {ovr(c.player)} · Age {c.player.age} · Cap {money(c.world.cba.cap)}</p>
       {ntcEligible(c) && <label className="chk"><input type="checkbox" checked={ntc} onChange={x => setNtc(x.target.checked)} /> Ask for a no-trade clause (5% less money)</label>}
-      {c.faOffers!.map(o => (
-        <button key={o.team} className="grow pickrow" onClick={() => act(x => signOffer(x, o.team, ntc && ntcEligible(x)))}>
+      {c.faOffers!.map(o => (<div key={o.team} className="col">
+        <button className="grow pickrow" onClick={() => act(x => signOffer(x, o.team, ntc && ntcEligible(x)))}>
           <span className="dot" style={{ background: o.color }} /><div className="gteams"><b>{o.name}{o.team === c.player.team ? ' (current)' : ''}</b><small>{o.yrs} yr{o.yrs > 1 ? 's' : ''} · {o.kind === 'mle' ? 'mid-level exception' : o.kind} · Projected role: {o.role}</small></div>
           <b>{money(ntc && ntcEligible(c) ? o.amt * 0.95 : o.amt)}</b>
         </button>
-      ))}</div>
+        <Haggle c={c} which={o.team} bump={() => { saveCareer(c); setV(v => v + 1); }} />
+      </div>))}</div>
   );
 
   const retired = c.step === 'retired';
@@ -139,13 +145,14 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   const decision = (lg.phase === 'done' && !retired) || !!c.story?.pending;
 
   if (draftOpen && c.draftNight) return <DraftNight c={c} onClose={() => { saveCareer(c); setDraftOpen(false); }} />;
+  if (contest) return <ContestScreen c={c} kind={contest} onClose={() => { saveCareer(c); setContest(null); setV(v => v + 1); }} />;
   if (S.overlay) return S.overlay;
   let body: React.ReactNode;
   if (sec === 'player') body = <PlayerCard c={c} view={psub} setView={setPsub} onPlayer={openPlayer} onChange={() => { saveCareer(c); setV(v => v + 1); }} />;
   else if (sec === 'season' && !retired) body = <SeasonTab s={S} sub={ssub} setSub={setSsub} onPlayer={openPlayer} />;
-  else if (sec === 'life') body = <LifeView c={c} onChange={() => { saveCareer(c); setV(v => v + 1); }} />;
+  else if (sec === 'life') body = <><LifeView c={c} onChange={() => { saveCareer(c); setV(v => v + 1); }} />{!c.job && <section className="section"><h2>Feed</h2><Feed c={c} /></section>}</>;
   else if (sec === 'league') body = <WorldView w={c.world} myTeam={c.job?.team ?? c.player.team ?? undefined} level={c.level} live={c.league} nav={lnav} setNav={setLnav} />;
-  else body = retired ? <RetiredHome c={c} act={act} /> : <Home c={c} S={S} teamId={me} panel={lg.phase === 'done' && !retired ? panel : null} go={setSec} bump={() => { saveCareer(c); setV(v => v + 1); }} watchDraft={() => setDraftOpen(true)} />;
+  else body = retired ? <RetiredHome c={c} act={act} /> : <Home c={c} S={S} teamId={me} panel={lg.phase === 'done' && !retired ? panel : null} go={setSec} bump={() => { saveCareer(c); setV(v => v + 1); }} watchDraft={() => setDraftOpen(true)} openContest={setContest} />;
 
   return (
     <main className="shell career">
@@ -156,6 +163,7 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
       </header>
       {!retired && <SimBar s={S} />}
       <div className="content">{body}</div>
+      <Toasts c={c} bump={() => { saveCareer(c); setV(v => v + 1); }} />
       <nav className="bnav">
         {sections.map(k => (
           <button key={k} className={sec === k ? 'on' : ''} onClick={() => { if (sec === k && k === 'league') setLnav(leagueNav(c.level)); setSec(k); }}>
@@ -169,8 +177,24 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   );
 }
 
+/** Hype intro and signature-move flair for your own games. */
+function flairFor(c: Career, item: { game: Game; series?: Series }) {
+  const me = c.job ? undefined : 'me', mine = c.job?.team ?? c.player.team;
+  const sig = SIGS.find(x => x.shot && c.fun?.sigs?.includes(x.id));
+  const opp = item.game.home === mine ? item.game.away : item.game.home;
+  const st = storyOf(c), rv = st.rival ? c.world.players[st.rival] : undefined;
+  let hype: string | undefined;
+  const s = item.series;
+  if (s) {
+    const n = s.wa + s.wb + 1, mineA = s.a === mine, w = mineA ? s.wa : s.wb, l = mineA ? s.wb : s.wa;
+    hype = s.need > 1 && w === s.need - 1 && l === s.need - 1 ? `GAME ${n}` : l === s.need - 1 ? `Game ${n} · Elimination` : w === s.need - 1 ? `Game ${n} · Close it out` : `Playoffs · Game ${n}`;
+  } else if (st.rivalTeam === opp) hype = 'Revenge game';
+  else if (rv && rv.team === opp) hype = `Rivalry night: ${rv.name}`;
+  return { hype, me, sig: sig && { shot: sig.shot!, name: sig.name } };
+}
+
 /** Home: what needs your attention, your team, your line, the news. */
-function Home({ c, S, teamId, panel, go, bump, watchDraft }: { c: Career; S: ReturnType<typeof useSeason>; teamId: string; panel: React.ReactNode; go: (s: Section) => void; bump: () => void; watchDraft: () => void }) {
+function Home({ c, S, teamId, panel, go, bump, watchDraft, openContest }: { c: Career; S: ReturnType<typeof useSeason>; teamId: string; panel: React.ReactNode; go: (s: Section) => void; bump: () => void; watchDraft: () => void; openContest: (k: 'three' | 'dunk') => void }) {
   const lg = c.league, t = lg.teams.find(x => x.id === teamId)!, r = lg.rec[teamId];
   const conf = confOf(lg, teamId), rank = standings(lg, conf.teams).indexOf(teamId) + 1;
   const mineToday = S.today.filter(x => S.mine(x.game));
@@ -193,13 +217,17 @@ function Home({ c, S, teamId, panel, go, bump, watchDraft }: { c: Career; S: Ret
         {recent && !mineToday.some(x => x.game === recent) && <div className="wideoff col"><small className="dim">Last game</small><GameRow lg={lg} g={recent} mine action={<button onClick={() => S.openBox(recent)}>Box</button>} /></div>}
       </div>
       {S.why && <div className="card"><small>⏸ {S.why}</small></div>}
+      <ContestCard c={c} open={openContest} />
+      <DrillCard c={c} bump={bump} />
       <SeriesCard c={c} teamId={teamId} />
       <Schedule c={c} teamId={teamId} />
       <PowerCard c={c} teamId={teamId} />
+      <MvpCard c={c} />
       {!c.job && <GoalsCard c={c} bump={bump} />}
       {c.job ? <JobPanel c={c} onChange={bump} /> : <div className="wideoff"><MeCard c={c} go={go} /></div>}
       <div className="wideoff"><Outlook c={c} /></div>
       {!c.job && <Storylines c={c} />}
+      <FeedCard c={c} go={() => go('life')} />
       {c.summer?.filter(r => r.s === c.season).map(r => (
         <div key={r.kind} className="card col"><small className="dim">{r.kind === 'sl' ? 'Summer league' : 'International tournament'}</small>
           <div className="teamline"><b>{r.line.pts.toFixed(1)} pts · {r.line.reb.toFixed(1)} reb · {r.line.ast.toFixed(1)} ast</b>{r.kind === 'sl' ? <small className="dim">{r.line.w}-{r.line.l}</small> : r.medal !== undefined && <span>{['🥇 Gold', '🥈 Silver', '🥉 Bronze'][r.medal]}</span>}</div>
@@ -236,10 +264,10 @@ function Schedule({ c, teamId }: { c: Career; teamId: string }) {
 
 function MeCard({ c, go }: { c: Career; go: (s: Section) => void }) {
   const st = c.league.stats['me'];
-  const line = st?.gp ? `${(st.pts / st.gp).toFixed(1)} pts · ${(st.reb / st.gp).toFixed(1)} reb · ${(st.ast / st.gp).toFixed(1)} ast · ${(st.min / st.gp).toFixed(0)} min` : 'No games yet';
+  const line = st?.gp ? <><CountUp to={st.pts / st.gp} dec={1} /> pts · <CountUp to={st.reb / st.gp} dec={1} /> reb · <CountUp to={st.ast / st.gp} dec={1} /> ast · {(st.min / st.gp).toFixed(0)} min</> : 'No games yet';
   return (
-    <button className="card pick" onClick={() => go('player')}>
-      <div className="teamline"><span className="ovrchip">{ovr(c.player)}</span><b>{c.player.name}</b><span className="dim">Morale {Math.round(c.morale ?? 60)} · Trust {Math.round(c.trust ?? 50)}</span></div>
+    <button className={`card pick ${(c.fun?.hot ?? 0) >= 2 ? 'onfire' : ''}`} onClick={() => go('player')}>
+      <div className="teamline"><span className="ovrchip"><CountUp to={ovr(c.player)} ms={500} /></span><b>{c.player.name}</b><span className="dim">Morale {Math.round(c.morale ?? 60)} · Trust {Math.round(c.trust ?? 50)}</span></div>
       <small><HotTag c={c} />{c.fun?.sp ? <span className="hot up">{c.fun.sp} SP</span> : null}{line}{c.dev.injury ? ` · Injured (${c.dev.injury.name})` : ''}</small>
     </button>
   );
@@ -283,7 +311,7 @@ function Side({ c, sec, go, psub, setPsub, ssub, setSsub, lnav, setLnav }: SideP
   const head = <div><h1>{c.player.name}</h1><small className="dim">{retired && !c.job ? 'Career complete' : `${stageLabel(c)} · Y${w.year}`}</small></div>;
   let body: React.ReactNode;
   if (sec === 'player') body = <>
-    <SideNav<PlayerSub> on={psub} set={setPsub} items={[['overview', 'Overview', 'Season line, morale, contract'], ['training', 'Training', 'Focus, intensity, school'], ['ratings', 'Ratings', 'Every skill'], ['log', 'Games', 'Game log and career highs'], ['career', 'Career', 'Seasons, advanced, comparisons']]} />
+    <SideNav<PlayerSub> on={psub} set={setPsub} items={[['overview', 'Overview', 'Season line, morale, contract'], ['training', 'Training', 'Focus, intensity, school'], ['ratings', 'Ratings', 'Every skill'], ['log', 'Games', 'Game log and career highs'], ['career', 'Career', 'Seasons, advanced, comparisons'], ['trophies', 'Trophies', 'Honors and achievements']]} />
     {!retired && !c.job && <MeCard c={c} go={go} />}
     <Outlook c={c} />
   </>;
@@ -317,7 +345,7 @@ function EventCard({ c, bump }: { c: Career; bump: () => void }) {
   const def = p && eventDef(p, c.dev.injury);
   if (!p || !def) return null;
   return (
-    <div className="card col endp"><small className="dim">{p.id === 'inj' ? 'Medical decision' : 'Locker room'}</small><b>{def.text(p.a ?? 'A teammate', p.b ?? 'another teammate')}</b>
+    <div className="card col endp"><small className="dim">{p.id === 'inj' ? 'Medical decision' : p.id === 'press' ? 'Press conference' : 'Locker room'}</small><b>{def.text(p.a ?? 'A teammate', p.b ?? 'another teammate')}</b>
       {def.opts.map((o, i) => <button key={i} className="grow pickrow" onClick={() => { resolveEvent(c, i); bump(); }}><div className="gteams"><b>{o.label}</b><small>{o.note}</small></div></button>)}
     </div>
   );
