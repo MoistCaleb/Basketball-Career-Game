@@ -14,7 +14,8 @@ import { WorldView } from './WorldView';
 import { ovr } from '../sim/generate';
 import { Champ, GameItem, GameRow, SeasonTab, SimBar, useSeason, type SeasonSub } from './LeagueView';
 import { LifeView } from './LifeView';
-import { JobOffseason, JobPanel } from './JobView';
+import { JobAlerts, JobOffseason, JobPanel } from './JobView';
+import { applyTeam, officeOf } from '../career/office';
 import { quitJob, ROLE } from '../career/job';
 import { PlayerCard, type PlayerSub } from './PlayerCard';
 import { leagueNav, type LeagueNav, type LeagueSub } from './WorldView';
@@ -44,8 +45,9 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   const [lnav, setLnav] = useState<LeagueNav>(() => leagueNav(c.level));
   const openPlayer = (id: string) => { setLnav({ ...leagueNav(c.world.players[id]?.lv ?? c.level), pid: id }); setSec('league'); };
   useEffect(() => { if (c.step === 'season') startBackgroundSim(c); }, [c, c.season, c.step]);
+  useEffect(() => { if (c.job) applyTeam(c); }, [c, c.step]);
   const act = (f: (c: Career) => void) => { f(c); saveCareer(c); setV(v => v + 1); setSec('home'); };
-  const S = useSeason(c.league, { mine: c.job?.team ?? c.player.team ?? undefined, persist: () => saveCareer(c), afterDay: played => afterDay(c, played), halt: () => !!c.story?.pending, coach: c.job?.role === 'coach', player: c.job ? undefined : 'me', alert: () => { const a = c.alert; c.alert = undefined; return a; }, flair: item => flairFor(c, item) });
+  const S = useSeason(c.league, { mine: c.job?.team ?? c.player.team ?? undefined, persist: () => saveCareer(c), afterDay: played => afterDay(c, played), halt: () => !!c.story?.pending || !!(c.job && c.step === 'job' && officeOf(c).ev), coach: c.job?.role === 'coach', player: c.job ? undefined : 'me', alert: () => { const a = c.alert; c.alert = undefined; return a; }, flair: item => flairFor(c, item) });
   const endSeason = async () => {
     setProg(0);
     await simOtherLeagues(c, setProg);
@@ -140,7 +142,7 @@ export function CareerView({ c, onMenu }: { c: Career; onMenu: () => void }) {
   );
 
   const retired = c.step === 'retired';
-  const lg = c.league, me = c.player.team ?? t.id;
+  const lg = c.league, me = c.job?.team ?? c.player.team ?? t.id;
   const sections: Section[] = retired ? ['home', 'player', 'life', 'league'] : ['home', 'player', 'season', 'life', 'league'];
   const decision = (lg.phase === 'done' && !retired) || !!c.story?.pending;
 
@@ -205,6 +207,7 @@ function Home({ c, S, teamId, panel, go, bump, watchDraft, openContest }: { c: C
       {!c.job && <RecapCard c={c} bump={bump} />}
       {panel}
       <EventCard c={c} bump={bump} />
+      <JobAlerts c={c} onChange={bump} />
       {!c.job && <Banner c={c} bump={bump} />}
       {c.draftNight && !c.draftNight.seen && (
         <div className="card"><div className="gteams"><b>Draft night is in the books</b><small className="dim">{c.draftNight.picks[0]?.name} went first overall.</small></div><button className="primary" onClick={watchDraft}>Watch it</button></div>

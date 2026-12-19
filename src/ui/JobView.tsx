@@ -6,6 +6,8 @@ import { money } from '../world/finance';
 import { bigBoard, draftOrder } from '../world/prospects';
 import { ensurePicks, evalTrade, execTrade, pickKey, pickLabel } from '../world/trades';
 import { payroll, playersOf, type WPlayer } from '../world/world';
+import { answerEvent, answerOffer, extendNow, extendTerms, FOCUS, goalState, officeOf, scout, scoutNext, scoutRead, setFocus, setPlan } from '../career/office';
+import type { Defense } from '../sim/types';
 
 type GmTab = 'roster' | 'trade' | 'fa' | 'coach' | 'draft';
 const sty = (v: number) => (v > 0.25 ? 'High' : v < -0.25 ? 'Low' : 'Balanced');
@@ -13,7 +15,7 @@ const ctr = (p: WPlayer) => (p.c ? `${money(p.c.amt)} × ${p.c.yrs}` : '–');
 
 /** Front office or bench: the tools for the user's job. */
 export function JobPanel({ c, onChange }: { c: Career; onChange: () => void }) {
-  const j = c.job!, t = jobTeam(c), lg = c.league, r = lg.rec[t.id];
+  const j = c.job!, t = jobTeam(c), lg = c.league, r = lg.rec[t.id], o = officeOf(c);
   return (
     <>
       <div className="card col">
@@ -21,7 +23,13 @@ export function JobPanel({ c, onChange }: { c: Career; onChange: () => void }) {
         <small className="dim">Owner expects about {j.exp} wins{r ? ` · on pace for ${Math.round((r.w / Math.max(1, r.w + r.l)) * 82)}` : ''}</small>
         <div className="teamline"><small className="dim">Job security</small><small className={j.sec < 30 ? 'neg' : 'dim'}>{j.sec >= 70 ? 'Safe' : j.sec >= 45 ? 'Stable' : j.sec >= 25 ? 'Warm seat' : 'Hot seat'}</small></div>
         <div className="meter"><i style={{ width: `${j.sec}%`, background: j.sec < 30 ? '#ff8f8f' : undefined }} /></div>
+        <div className="teamline"><small className="dim">Locker room</small><small className={o.chem < 40 ? 'neg' : 'dim'}>{o.chem >= 75 ? 'Tight-knit' : o.chem >= 55 ? 'Good' : o.chem >= 40 ? 'Uneasy' : 'Fractured'} · {Math.round(o.chem)}</small></div>
+        <div className="meter"><i style={{ width: `${o.chem}%`, background: o.chem < 40 ? '#ff8f8f' : '#6aa8ff' }} /></div>
       </div>
+      {o.goals.length > 0 && <div className="card col">
+        <div className="teamline"><b>Owner's goals</b><small className="dim">+4 security each, -3 if missed</small></div>
+        {o.goals.map(g => { const st = goalState(c, g); return <div key={g.k} className="teamline"><small className={st.met ? 'gmet' : ''}>{st.met ? '✓' : '○'} {g.label}</small><small className="dim">{st.v}</small></div>; })}
+      </div>}
       {j.role === 'coach' ? <CoachTools c={c} onChange={onChange} /> : <GmTools c={c} onChange={onChange} />}
     </>
   );
@@ -30,8 +38,15 @@ export function JobPanel({ c, onChange }: { c: Career; onChange: () => void }) {
 function CoachTools({ c, onChange }: { c: Career; onChange: () => void }) {
   const t = jobTeam(c), co = t.coach!, lt = c.league.teams[c.teamIdx];
   const live = c.step === 'job';
+  const o = officeOf(c);
   return (
     <>
+      {live && <div className="card col">
+        <h3>Practice focus <small>· this week</small></h3>
+        <div className="seg wrap">{FOCUS.map(([k, n]) => <button key={k} className={o.focus === k ? 'on' : ''} onClick={() => { setFocus(c, k); onChange(); }}>{n}</button>)}</div>
+        <small className="dim">{FOCUS.find(f => f[0] === o.focus)![2]}</small>
+      </div>}
+      {live && <ScoutCard c={c} onChange={onChange} />}
       <div className="card col">
         <h3>Style</h3>
         {([['pace', 'Pace'], ['three', 'Three-point volume'], ['youth', 'Play the kids']] as const).map(([k, n]) => (
@@ -64,6 +79,7 @@ function GmTools({ c, onChange }: { c: Career; onChange: () => void }) {
       {msg && <p className="dim">{msg}</p>}
       {tab === 'roster' && <div className="list">{roster.map(p => (
         <div key={p.id} className="grow"><span className="ovrchip">{ovr(p)}</span><div className="fill"><b>{p.name}</b><small>{p.pos} · {p.age} · {ctr(p)}</small></div>
+          {p.c && p.c.yrs <= 1 && c.step === 'job' && (() => { const e = extendTerms(c, p.id); return <button title={e.willing ? `${money(e.ask)} × ${e.yrs}` : 'Not willing yet'} onClick={() => run(() => extendNow(c, p.id))}>Extend</button>; })()}
           <button onClick={() => run(() => waive(c, p.id))}>Waive</button></div>
       ))}</div>}
       {tab === 'trade' && <TradeDesk c={c} onDone={m => run(() => m)} />}
@@ -121,14 +137,18 @@ function DraftBoard({ c, onChange }: { c: Career; onChange: () => void }) {
   const mine = draftOrder(w).filter(x => x.own === j.team).map(x => x.pick);
   const board = bigBoard(w).slice(0, 40);
   const tog = (id: string) => { j.board = j.board.includes(id) ? j.board.filter(x => x !== id) : [...j.board, id]; onChange(); };
+  const o = officeOf(c);
   return (
     <>
       <small className="dim">Your picks: {mine.length ? mine.join(', ') : 'none this year'}. Star prospects in priority order; you take the first one still on the board.</small>
+      <small className="dim">Scouting reports left this year: <b>{o.scoutPts}</b>. A report reveals a prospect's real ceiling.</small>
       <div className="list">{board.map(x => {
         const k = j.board.indexOf(x.p.id);
         return (
           <button key={x.p.id} className={`grow${k >= 0 ? ' mine' : ''}`} onClick={() => tog(x.p.id)}>
-            <span className="dim">#{x.rank}</span><div className="fill"><b>{x.p.name}</b><small>{x.p.pos} · {x.p.age} · {ovr(x.p)} OVR · {x.t.abbr}</small></div><b>{k >= 0 ? `★${k + 1}` : '☆'}</b>
+            <span className="dim">#{x.rank}</span><div className="fill"><b>{x.p.name}</b><small>{x.p.pos} · {x.p.age} · {ovr(x.p)} OVR · {x.t.abbr}{o.scouted.includes(x.p.id) ? (() => { const [lo, hi] = scoutRead(c, x.p); return ` · Ceiling ${lo}-${hi}`; })() : ''}</small></div>
+            {!o.scouted.includes(x.p.id) && o.scoutPts > 0 && <span className="linkbtn sm" role="button" onClick={e => { e.stopPropagation(); scout(c, x.p.id); onChange(); }}>Scout</span>}
+            <b>{k >= 0 ? `★${k + 1}` : '☆'}</b>
           </button>
         );
       })}</div>
@@ -149,6 +169,52 @@ export function JobOffseason({ c, onChange }: { c: Career; onChange: () => void 
           {p.name} · {ovr(p)} OVR · age {p.age} · {p.c!.amt ? money(p.c!.amt) : ''}</label>
       )) : <small className="dim">No expiring deals.</small>}
       <small className="dim">Checked players re-sign at market value (Bird rights let you go over the cap). Set your draft board under Draft.</small>
+    </>
+  );
+}
+
+const DEFS: [Defense, string][] = [['man', 'Man'], ['zone', 'Zone'], ['press', 'Press']];
+/** Next opponent: tendencies, their best scorer, and your game plan. */
+function ScoutCard({ c, onChange }: { c: Career; onChange: () => void }) {
+  const s = scoutNext(c), o = officeOf(c);
+  if (!s) return null;
+  const same = o.plan.def === s.sug.def && o.plan.pace === s.sug.pace;
+  return (
+    <div className="card col">
+      <h3>Scouting report <small>· {s.home ? 'vs' : '@'} {s.opp.name} ({s.rec})</small></h3>
+      <small>{s.notes.length ? s.notes.join(' · ') : 'No glaring tendencies.'}{s.star ? ` · Top scorer: ${s.star.name} (${s.star.ppg.toFixed(1)} ppg)` : ''}</small>
+      <small className="dim">Staff says: {s.why}</small>
+      <small className="dim">Defense</small>
+      <div className="seg">{DEFS.map(([k, n]) => <button key={k} className={o.plan.def === k ? 'on' : ''} onClick={() => { setPlan(c, { def: k }); onChange(); }}>{n}</button>)}</div>
+      <small className="dim">Tempo</small>
+      <div className="seg">{([[-0.5, 'Slow'], [0, 'Normal'], [0.5, 'Push']] as [number, string][]).map(([k, n]) => <button key={n} className={o.plan.pace === k ? 'on' : ''} onClick={() => { setPlan(c, { pace: k }); onChange(); }}>{n}</button>)}</div>
+      {!same && <button className="sm" onClick={() => { setPlan(c, s.sug); onChange(); }}>Use the staff's plan</button>}
+    </div>
+  );
+}
+
+/** Decisions waiting on you: locker room events and trade calls. */
+export function JobAlerts({ c, onChange }: { c: Career; onChange: () => void }) {
+  const [msg, setMsg] = useState<string | null>(null);
+  if (!c.job || c.step !== 'job') return null;
+  const o = officeOf(c), w = c.world, off = o.offer;
+  const team = off && w.teams.pro.find(t => t.id === off.team);
+  const line = (id: string) => { const p = w.players[id]; return p ? `${p.name} · ${p.pos} · ${p.age} · ${ovr(p)} OVR · ${ctr(p)}` : id; };
+  return (
+    <>
+      {o.ev && <div className="card col endp">
+        <small className="dim">{c.job.role === 'coach' ? 'Locker room' : 'Front office'}</small>
+        <b>{o.ev.text}</b>
+        {o.ev.opts.map((x, i) => <button key={i} className="grow pickrow" onClick={() => { answerEvent(c, i); onChange(); }}><div className="gteams"><b>{x.label}</b><small>{x.note}</small></div></button>)}
+      </div>}
+      {off && team && <div className="card col endp">
+        <small className="dim">Trade call · {team.name}</small>
+        <b>They want {w.players[off.give[0]]?.name}.</b>
+        <small>You send: {off.give.map(line).join(', ')}</small>
+        <small>You get: {off.get.map(line).join(', ')}</small>
+        <div className="actions"><button className="primary" onClick={() => { setMsg(answerOffer(c, true)); onChange(); }}>Accept</button><button onClick={() => { setMsg(answerOffer(c, false)); onChange(); }}>Decline</button></div>
+      </div>}
+      {msg && <div className="card"><small>{msg}</small></div>}
     </>
   );
 }

@@ -5,6 +5,7 @@ import * as F from '../world/finance';
 import { allStar, genCoach, leagueFor, payroll, playersOf, recordSeason, teamRating, depth, type Coach, type World, type WTeam } from '../world/world';
 import { tradeWindow } from '../world/trades';
 import type { Career } from './career';
+import { applyTeam, gradeGoals, officeDay } from './office';
 
 /** After the playing days: run a team from the bench (coach) or the front office (GM). */
 export type Role = 'coach' | 'gm';
@@ -66,6 +67,7 @@ export function startJobSeason(c: Career, seed: number) {
   c.step = 'job';
   j.exp = expectedWins(w, t);
   applyOrder(c);
+  applyTeam(c);
 }
 /** The coach's rotation: their order, with anyone new slotted by the default depth chart. */
 export function applyOrder(c: Career) {
@@ -90,8 +92,9 @@ export function setStyle(c: Career, k: 'pace' | 'three' | 'youth', v: number) {
 }
 
 /** Each sim day on the job: the All-Star break and the trade deadline (AI teams only trade with you if you call). */
-export function jobAfterDay(c: Career, _played: Game[]) {
+export function jobAfterDay(c: Career, played: Game[]) {
   const lg = c.league, j = c.job!;
+  officeDay(c, played);
   if (lg.phase !== 'regular') return;
   if (lg.day === allStarDay(lg) && c.allStar !== c.season) { c.allStar = c.season; c.news.unshift(...allStar(c.world, lg)); }
   if (lg.day === Math.round(lg.days.length * 0.6) && c.deadline !== c.season) {
@@ -99,6 +102,7 @@ export function jobAfterDay(c: Career, _played: Game[]) {
     const ts = tradeWindow(c.world, new Rng((c.seed + c.season * 61) >>> 0), { lg, deadline: true, max: 5, skip: j.role === 'gm' ? j.team : undefined });
     c.news.unshift(`Trade deadline: ${ts.length} deal${ts.length === 1 ? '' : 's'} around the league.`);
     applyOrder(c);
+    applyTeam(c);
   }
 }
 
@@ -110,7 +114,7 @@ export function finishJobSeason(c: Career) {
   j.recs.push([c.world.year, r.w, r.l, res]);
   const champ = lg.champ === t.id;
   const playoff = res === 'Missed postseason' ? 0 : /^Lost in finals/i.test(res) ? 12 : /conf/i.test(res) ? 8 : /semi/i.test(res) ? 5 : 3;
-  j.sec = Math.max(0, Math.min(100, j.sec + (r.w - j.exp) * 1.3 + playoff + (champ ? 25 : 0) - 2));
+  j.sec = Math.max(0, Math.min(100, j.sec + (r.w - j.exp) * 1.3 + playoff + (champ ? 25 : 0) - 2 + gradeGoals(c)));
   j.yrs--;
   const tenure = j.recs.length;
   const verdict = champ ? `Champions! The ${t.name} win it all.` : r.w >= j.exp + 5 ? 'Beat expectations. The owner is thrilled.' : r.w >= j.exp - 4 ? 'Met expectations.' : 'Fell short of expectations.';
@@ -174,6 +178,7 @@ export function syncTeam(c: Career) {
   const lt = c.league.teams[c.teamIdx];
   lt.players = depth(c.world, jobTeam(c));
   applyOrder(c);
+  applyTeam(c);
 }
 export function coachCandidates(c: Career) {
   const j = c.job!;

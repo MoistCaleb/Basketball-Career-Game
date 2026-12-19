@@ -74,7 +74,7 @@ export function useSeason(lg: League, opts: { mine?: string; persist: () => void
     setWatch(res);
   };
   const openBox = (g: Game) => setBox(simGame(lg, g));
-  const coach = live && { side: live.side, plan: live.item.game.tac?.[live.side] ?? [], change: (plan: Tactic[]) => {
+  const coach = live && { side: live.side, plan: live.item.game.tac?.[live.side] ?? lg.teams.find(t => t.id === (live.side === 0 ? live.item.game.home : live.item.game.away))?.tactics ?? [], change: (plan: Tactic[]) => {
     const g = live.item.game; g.tac = live.side === 0 ? [plan, g.tac?.[1]] : [g.tac?.[0], plan];
     return simGame(lg, g);
   } };

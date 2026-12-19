@@ -442,3 +442,6 @@ button.on { border-color: var(--accent); color: var(--accent); }
 }
 .half:empty { display: none; }
 .half > .card { height: 100%; }
+.seg.wrap { flex-wrap: wrap; }
+.seg.wrap button { flex: 1 0 30%; }
+.pickrow .gteams > b, .pickrow .gteams > small { margin-left: 0; padding-left: 0; }
