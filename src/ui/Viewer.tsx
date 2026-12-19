@@ -91,12 +91,14 @@ export function Viewer({ game: initial, onExit, coach, clutch, flair }: { game: 
           const x = game.events[i];
           if (x.type === 'shot' && x.made) {
             const close = x.period >= game.config.periods && clockAt(game, x.period, x.t) <= 60 && Math.abs(x.score[0] - x.score[1]) <= 3;
-            close ? sfx.crowd(1.2) : sfx.swish();
+            const mineSide = (clutch ?? coach)?.side;
+            if (close && (mineSide === undefined || x.team === mineSide)) sfx.crowd(1.4);
+            else if (speed <= 4 && (mineSide === undefined || x.team === mineSide)) sfx.swish();
             if (flair?.me && x.p === flair.me) {
               if (flair.sig && x.shot === flair.sig.shot) setPop({ text: flair.sig.name, k: i });
               else if (close) setPop({ text: 'CLUTCH', k: i });
             }
-          } else if (x.type === 'periodEnd' || x.type === 'final') sfx.buzzer();
+          } else if (x.type === 'final' || (x.type === 'periodEnd' && speed <= 4)) sfx.buzzer();
         }
         lastEv = st.ev; setEv(st.ev);
       }
@@ -107,7 +109,7 @@ export function Viewer({ game: initial, onExit, coach, clutch, flair }: { game: 
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [replay, fx, playing, speed, end, game, nums, hlOn, hl, clutch, flair]);
+  }, [replay, fx, playing, speed, end, game, nums, hlOn, hl, clutch, coach, flair]);
   useEffect(() => { if (!pop) return; const t = setTimeout(() => setPop(null), 1600); return () => clearTimeout(t); }, [pop]);
 
   const e = game.events[Math.min(ev, game.events.length - 1)];
