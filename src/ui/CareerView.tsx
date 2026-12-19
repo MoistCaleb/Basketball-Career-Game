@@ -201,7 +201,7 @@ function Home({ c, S, teamId, panel, go, bump, watchDraft, openContest }: { c: C
   const recent: Game | undefined = S.lastDay.find(g => S.mine(g) && g.score)
     ?? [...lg.days.slice(0, lg.day + 1)].reverse().flat().find(g => (g.home === teamId || g.away === teamId) && g.score);
   return (
-    <section className="section">
+    <section className="section home">
       {!c.job && <RecapCard c={c} bump={bump} />}
       {panel}
       <EventCard c={c} bump={bump} />
@@ -217,17 +217,17 @@ function Home({ c, S, teamId, panel, go, bump, watchDraft, openContest }: { c: C
         {recent && !mineToday.some(x => x.game === recent) && <div className="wideoff col"><small className="dim">Last game</small><GameRow lg={lg} g={recent} mine action={<button onClick={() => S.openBox(recent)}>Box</button>} /></div>}
       </div>
       {S.why && <div className="card"><small>⏸ {S.why}</small></div>}
-      <ContestCard c={c} open={openContest} />
-      <DrillCard c={c} bump={bump} />
-      <SeriesCard c={c} teamId={teamId} />
+      <div className="half"><ContestCard c={c} open={openContest} /></div>
+      <div className="half"><DrillCard c={c} bump={bump} /></div>
+      <div className="half"><SeriesCard c={c} teamId={teamId} /></div>
       <Schedule c={c} teamId={teamId} />
-      <PowerCard c={c} teamId={teamId} />
-      <MvpCard c={c} />
-      {!c.job && <GoalsCard c={c} bump={bump} />}
+      <div className="half"><PowerCard c={c} teamId={teamId} /></div>
+      <div className="half"><MvpCard c={c} /></div>
+      <div className="half">{!c.job && <GoalsCard c={c} bump={bump} />}</div>
       {c.job ? <JobPanel c={c} onChange={bump} /> : <div className="wideoff"><MeCard c={c} go={go} /></div>}
       <div className="wideoff"><Outlook c={c} /></div>
       {!c.job && <Storylines c={c} />}
-      <FeedCard c={c} go={() => go('life')} />
+      <div className="half"><FeedCard c={c} go={() => go('life')} /></div>
       {c.summer?.filter(r => r.s === c.season).map(r => (
         <div key={r.kind} className="card col"><small className="dim">{r.kind === 'sl' ? 'Summer league' : 'International tournament'}</small>
           <div className="teamline"><b>{r.line.pts.toFixed(1)} pts · {r.line.reb.toFixed(1)} reb · {r.line.ast.toFixed(1)} ast</b>{r.kind === 'sl' ? <small className="dim">{r.line.w}-{r.line.l}</small> : r.medal !== undefined && <span>{['🥇 Gold', '🥈 Silver', '🥉 Bronze'][r.medal]}</span>}</div>

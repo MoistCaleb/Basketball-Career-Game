@@ -1,87 +1,275 @@
 import { getSettings } from '../settings';
 
-/** Small synthesized sound effects (no audio files), kept quiet and soft. Muted from Settings. */
-let ctx: AudioContext | null = null, out: GainNode | null = null;
-let brown: AudioBuffer | null = null, white: AudioBuffer | null = null;
+/**
+ * All audio is synthesized with WebAudio (no files):
+ * sfx with a shared arena reverb, a live crowd bed for games, and a generative lo-fi music loop for menus.
+ */
+let A: AudioContext | null = null;
+let master: GainNode, sfxBus: GainNode, musicBus: GainNode, verb: ConvolverNode, verbSend: GainNode;
+let white: AudioBuffer, brown: AudioBuffer;
+
+function init() {
+  if (A) return A;
+  try { A = new AudioContext(); } catch { return null; }
+  const a = A;
+  const comp = a.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4; comp.connect(a.destination);
+  master = a.createGain(); master.gain.value = 0.9; master.connect(comp);
+  sfxBus = a.createGain(); sfxBus.gain.value = 0.8; sfxBus.connect(master);
+  musicBus = a.createGain(); musicBus.gain.value = 0; musicBus.connect(master);
+  // arena reverb: decaying stereo noise impulse
+  verb = a.createConvolver();
+  const len = Math.floor(a.sampleRate * 2.2), ir = a.createBuffer(2, len, a.sampleRate);
+  for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2); }
+  verb.buffer = ir;
+  verbSend = a.createGain(); verbSend.gain.value = 0.35; verbSend.connect(verb).connect(master);
+  // noise sources
+  const n = a.sampleRate * 3;
+  white = a.createBuffer(1, n, a.sampleRate); brown = a.createBuffer(1, n, a.sampleRate);
+  const w = white.getChannelData(0), b = brown.getChannelData(0); let last = 0;
+  for (let i = 0; i < n; i++) { const r = Math.random() * 2 - 1; w[i] = r; last = (last + 0.02 * r) / 1.02; b[i] = last * 3.5; }
+  return a;
+}
+/** Context for sound effects, or null when muted. */
 function ac() {
   if (!getSettings().sound) return null;
-  try {
-    if (!ctx) {
-      ctx = new AudioContext();
-      const comp = ctx.createDynamicsCompressor(); comp.connect(ctx.destination);
-      out = ctx.createGain(); out.gain.value = 0.5; out.connect(comp);
-      const len = ctx.sampleRate * 3;
-      white = ctx.createBuffer(1, len, ctx.sampleRate); brown = ctx.createBuffer(1, len, ctx.sampleRate);
-      const w = white.getChannelData(0), b = brown.getChannelData(0);
-      let last = 0;
-      for (let i = 0; i < len; i++) { const r = Math.random() * 2 - 1; w[i] = r; last = (last + 0.02 * r) / 1.02; b[i] = last * 3.5; }
-    }
-    if (ctx.state === 'suspended') void ctx.resume();
-    return ctx;
-  } catch { return null; }
+  const a = init(); if (!a) return null;
+  if (a.state === 'suspended') void a.resume();
+  return a;
 }
-const src = (a: AudioContext, buf: AudioBuffer) => { const s = a.createBufferSource(); s.buffer = buf; s.loop = true; return s; };
-/** gain envelope: attack, hold, release (seconds) */
-function env(a: AudioContext, peak: number, att: number, hold: number, rel: number, at = a.currentTime) {
+const noise = (a: AudioContext, buf: AudioBuffer, at: number, dur: number) => { const s = a.createBufferSource(); s.buffer = buf; s.loop = true; s.start(at, Math.random() * 2); s.stop(at + dur); return s; };
+const filt = (a: AudioContext, type: BiquadFilterType, f: number, q = 0.7) => { const x = a.createBiquadFilter(); x.type = type; x.frequency.value = f; x.Q.value = q; return x; };
+/** Envelope into a bus (with optional reverb send). */
+function env(a: AudioContext, peak: number, att: number, hold: number, rel: number, at = a.currentTime, bus: AudioNode = sfxBus, wet = 0) {
   const g = a.createGain();
   g.gain.setValueAtTime(0.0001, at);
   g.gain.linearRampToValueAtTime(peak, at + att);
   g.gain.setValueAtTime(peak, at + att + hold);
   g.gain.exponentialRampToValueAtTime(0.0001, at + att + hold + rel);
-  g.connect(out!);
+  g.connect(bus);
+  if (wet) { const s = a.createGain(); s.gain.value = wet; g.connect(s).connect(verbSend); }
   return g;
 }
-const filt = (a: AudioContext, type: BiquadFilterType, f: number, q = 0.7) => { const x = a.createBiquadFilter(); x.type = type; x.frequency.value = f; x.Q.value = q; return x; };
-let lastCrowd = 0;
+function osc(a: AudioContext, type: OscillatorType, f: number, at: number, dur: number) { const o = a.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, at); o.start(at); o.stop(at + dur); return o; }
+const last: Record<string, number> = {};
+/** Drop repeats that come too close together. */
+const gate = (k: string, gap: number) => { const t = performance.now() / 1000; if (t - (last[k] ?? -9) < gap) return false; last[k] = t; return true; };
 
 export const sfx = {
-  /** the net: a soft brush of high noise sweeping down */
   swish() {
-    const a = ac(); if (!a) return;
-    const t = a.currentTime, n = src(a, white!), bp = filt(a, 'bandpass', 7000, 1.2);
-    bp.frequency.setValueAtTime(7000, t); bp.frequency.exponentialRampToValueAtTime(2200, t + 0.22);
-    n.connect(filt(a, 'highpass', 1500)).connect(bp).connect(env(a, 0.09, 0.03, 0.04, 0.18));
-    n.start(t, Math.random() * 2); n.stop(t + 0.35);
+    const a = ac(); if (!a || !gate('swish', 0.12)) return;
+    const t = a.currentTime, bp = filt(a, 'bandpass', 7500, 1.4);
+    bp.frequency.setValueAtTime(7500, t); bp.frequency.exponentialRampToValueAtTime(2400, t + 0.25);
+    noise(a, white, t, 0.4).connect(filt(a, 'highpass', 1800)).connect(bp).connect(env(a, 0.24, 0.025, 0.05, 0.2, t, sfxBus, 0.5));
   },
-  /** off the rim: a dull thud with a short metallic ring */
   clank() {
-    const a = ac(); if (!a) return;
+    const a = ac(); if (!a || !gate('clank', 0.12)) return;
     const t = a.currentTime;
-    const o = a.createOscillator(); o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(70, t + 0.12);
-    o.connect(env(a, 0.12, 0.004, 0, 0.14)); o.start(t); o.stop(t + 0.2);
-    for (const [fq, v] of [[930, 0.018], [1520, 0.012], [2470, 0.007]] as const) {
-      const r = a.createOscillator(); r.frequency.value = fq * (0.98 + Math.random() * 0.04);
-      r.connect(env(a, v, 0.002, 0, 0.35)); r.start(t); r.stop(t + 0.4);
+    const o = osc(a, 'sine', 170, t, 0.25); o.frequency.exponentialRampToValueAtTime(70, t + 0.14); o.connect(env(a, 0.2, 0.003, 0, 0.16, t));
+    for (const [fq, v] of [[880, 0.03], [1414, 0.02], [2390, 0.012], [3170, 0.006]] as const) osc(a, 'sine', fq * (0.97 + Math.random() * 0.06), t, 0.6).connect(env(a, v, 0.002, 0, 0.45, t, sfxBus, 0.6));
+  },
+  dribble() {
+    const a = ac(); if (!a || !gate('dribble', 0.22)) return;
+    const t = a.currentTime;
+    const o = osc(a, 'sine', 110, t, 0.15); o.frequency.exponentialRampToValueAtTime(48, t + 0.08); o.connect(env(a, 0.22, 0.002, 0, 0.09, t, sfxBus, 0.25));
+    noise(a, white, t, 0.04).connect(filt(a, 'bandpass', 900, 1)).connect(env(a, 0.05, 0.001, 0, 0.03, t));
+  },
+  squeak() {
+    const a = ac(); if (!a || !gate('squeak', 0.5)) return;
+    const t = a.currentTime, f0 = 1700 + Math.random() * 900, d = 0.07 + Math.random() * 0.08;
+    const o = osc(a, 'sawtooth', f0, t, d + 0.05); o.frequency.linearRampToValueAtTime(f0 * (1.15 + Math.random() * 0.3), t + d);
+    const v = osc(a, 'sine', 38, t, d + 0.05), vg = a.createGain(); vg.gain.value = 60; v.connect(vg).connect(o.frequency);
+    o.connect(filt(a, 'bandpass', f0 * 1.2, 4)).connect(env(a, 0.1, 0.01, d * 0.6, 0.04, t, sfxBus, 0.4));
+  },
+  whistle() {
+    const a = ac(); if (!a || !gate('whistle', 0.8)) return;
+    const t = a.currentTime, o = osc(a, 'sine', 2950, t, 0.5);
+    const trill = osc(a, 'square', 34, t, 0.5), tg = a.createGain(); tg.gain.value = 110; trill.connect(tg).connect(o.frequency);
+    o.connect(env(a, 0.06, 0.015, 0.28, 0.08, t, sfxBus, 0.5));
+    noise(a, white, t, 0.4).connect(filt(a, 'bandpass', 3000, 3)).connect(env(a, 0.02, 0.015, 0.25, 0.08, t));
+  },
+  buzzer() {
+    const a = ac(); if (!a || !gate('buzzer', 1)) return;
+    const t = a.currentTime, lp = filt(a, 'lowpass', 1600); lp.connect(env(a, 0.09, 0.015, 0.75, 0.15, t, sfxBus, 0.8));
+    for (const fq of [196, 198.5, 392, 294]) osc(a, 'sawtooth', fq, t, 1).connect(lp);
+  },
+  /** cheer: a swell of voices; size 0..1 */
+  cheer(size = 0.6) {
+    const a = ac(); if (!a || !gate('cheer', 0.9)) return;
+    const t = a.currentTime, len = 1.2 + size * 1.6;
+    noise(a, brown, t, len * 1.4).connect(filt(a, 'lowpass', 450)).connect(env(a, 0.14 + size * 0.12, len * 0.18, len * 0.3, len * 0.7, t, sfxBus, 0.6));
+    for (const f of [700, 1150, 1800]) {
+      const tr = a.createGain(); tr.gain.value = 0.6;
+      const lfo = osc(a, 'sine', 4 + Math.random() * 5, t, len * 1.4), lg = a.createGain(); lg.gain.value = 0.35; lfo.connect(lg).connect(tr.gain);
+      noise(a, white, t, len * 1.4).connect(filt(a, 'bandpass', f * (0.9 + Math.random() * 0.2), 1.5)).connect(tr).connect(env(a, 0.03 + size * 0.03, len * 0.15, len * 0.3, len * 0.7, t, sfxBus, 0.8));
     }
   },
-  /** arena horn: two detuned tones, filtered so it isn't harsh */
-  buzzer() {
-    const a = ac(); if (!a) return;
-    const t = a.currentTime, lp = filt(a, 'lowpass', 1400); lp.connect(env(a, 0.06, 0.02, 0.55, 0.12));
-    for (const fq of [233, 236.5, 466]) { const o = a.createOscillator(); o.type = 'square'; o.frequency.value = fq; o.connect(lp); o.start(t); o.stop(t + 0.75); }
-  },
-  /** crowd roar: low rumble plus a band of "voices" that swells and fades */
-  crowd(len = 1.6) {
-    const a = ac(); if (!a) return;
+  /** "ooooh": voices that fall in pitch (blocks, near misses, losses) */
+  ooh() {
+    const a = ac(); if (!a || !gate('ooh', 1.2)) return;
     const t = a.currentTime;
-    if (t - lastCrowd < 1.2) return;
-    lastCrowd = t;
-    const rumble = src(a, brown!);
-    rumble.connect(filt(a, 'lowpass', 500)).connect(env(a, 0.18, len * 0.3, len * 0.25, len * 0.6));
-    const voices = src(a, white!), bp = filt(a, 'bandpass', 1100, 0.6);
-    const trem = a.createGain(); trem.gain.value = 0.7;
-    const lfo = a.createOscillator(), lfoG = a.createGain(); lfo.frequency.value = 5 + Math.random() * 3; lfoG.gain.value = 0.25; lfo.connect(lfoG).connect(trem.gain);
-    voices.connect(bp).connect(trem).connect(env(a, 0.05, len * 0.25, len * 0.3, len * 0.6));
-    for (const s of [rumble, voices]) { s.start(t, Math.random() * 2); s.stop(t + len * 1.3); }
-    lfo.start(t); lfo.stop(t + len * 1.3);
+    for (const [f, q] of [[520, 6], [900, 5]] as const) {
+      const bp = filt(a, 'bandpass', f, q); bp.frequency.setValueAtTime(f, t); bp.frequency.exponentialRampToValueAtTime(f * 0.7, t + 1.1);
+      noise(a, white, t, 1.5).connect(bp).connect(env(a, 0.26, 0.12, 0.35, 0.7, t, sfxBus, 0.7));
+    }
   },
-  /** unlock: two soft bell notes */
+  /** small UI tick */
+  tap() {
+    const a = ac(); if (!a || !gate('tap', 0.04)) return;
+    const t = a.currentTime;
+    osc(a, 'sine', 1800, t, 0.05).connect(env(a, 0.025, 0.002, 0, 0.03, t));
+  },
+  /** soft bell pair: achievements */
   chime() {
     const a = ac(); if (!a) return;
-    [784, 1175].forEach((fq, i) => {
-      const t = a.currentTime + i * 0.12;
-      const o = a.createOscillator(); o.frequency.value = fq;
-      o.connect(env(a, 0.07, 0.01, 0, 0.6, t)); o.start(t); o.stop(t + 0.7);
-    });
+    [784, 1175].forEach((f, i) => bell(a, f, a.currentTime + i * 0.12, 0.08));
+  },
+  /** rising arpeggio: level up */
+  levelUp() {
+    const a = ac(); if (!a) return;
+    [523, 659, 784, 1047, 1319].forEach((f, i) => bell(a, f, a.currentTime + i * 0.075, 0.07));
+  },
+  /** brass-ish fanfare + crowd: titles */
+  fanfare() {
+    const a = ac(); if (!a) return;
+    const t = a.currentTime;
+    const notes: [number, number, number][] = [[392, 0, 0.18], [523, 0.18, 0.18], [659, 0.36, 0.18], [784, 0.54, 0.9]];
+    for (const [f, at, d] of notes) for (const det of [0, 4, -4]) {
+      const o = osc(a, 'sawtooth', f, t + at, d + 0.4); o.detune.value = det;
+      const lp = filt(a, 'lowpass', 600); lp.frequency.setValueAtTime(600, t + at); lp.frequency.linearRampToValueAtTime(2600, t + at + 0.08);
+      o.connect(lp).connect(env(a, 0.035, 0.04, d * 0.7, 0.3, t + at, sfxBus, 0.6));
+    }
+    setTimeout(() => sfx.cheer(1), 350);
+  },
+  /** tip-off stinger: boom + riser */
+  stinger() {
+    const a = ac(); if (!a) return;
+    const t = a.currentTime;
+    const k = osc(a, 'sine', 90, t, 1); k.frequency.exponentialRampToValueAtTime(32, t + 0.6); k.connect(env(a, 0.5, 0.004, 0.05, 0.7, t, sfxBus, 0.5));
+    noise(a, white, t, 0.6).connect(filt(a, 'lowpass', 2500)).connect(env(a, 0.08, 0.002, 0.02, 0.4, t, sfxBus, 0.9));
+    sfx.cheer(1);
+  },
+  /** whoosh: signature moves */
+  whoosh() {
+    const a = ac(); if (!a) return;
+    const t = a.currentTime, bp = filt(a, 'bandpass', 400, 2);
+    bp.frequency.setValueAtTime(400, t); bp.frequency.exponentialRampToValueAtTime(4000, t + 0.35);
+    noise(a, white, t, 0.5).connect(bp).connect(env(a, 0.16, 0.25, 0, 0.2, t, sfxBus, 0.5));
   },
 };
+function bell(a: AudioContext, f: number, at: number, v: number) {
+  const c = osc(a, 'sine', f, at, 1.2), m = osc(a, 'sine', f * 3.5, at, 1.2), mg = a.createGain();
+  mg.gain.setValueAtTime(f * 1.2, at); mg.gain.exponentialRampToValueAtTime(1, at + 0.8);
+  m.connect(mg).connect(c.frequency);
+  c.connect(env(a, v, 0.004, 0, 0.9, at, sfxBus, 0.6));
+}
+
+/** Crowd ambience during games. level 0..1. */
+let bed: { g: GainNode; stop: () => void } | null = null;
+export const crowdBed = {
+  start() {
+    const a = ac(); if (!a || bed) return;
+    const g = a.createGain(); g.gain.value = 0.0001; g.connect(sfxBus);
+    const s = a.createGain(); s.gain.value = 0.5; g.connect(s).connect(verbSend);
+    const src: AudioBufferSourceNode[] = [];
+    const mk = (buf: AudioBuffer, f: BiquadFilterType, fq: number, q: number, v: number) => {
+      const n = a.createBufferSource(); n.buffer = buf; n.loop = true; n.start(0, Math.random() * 2);
+      const vg = a.createGain(); vg.gain.value = v;
+      n.connect(filt(a, f, fq, q)).connect(vg).connect(g); src.push(n);
+    };
+    mk(brown, 'lowpass', 380, 0.7, 1);
+    mk(white, 'bandpass', 800, 0.9, 0.12);
+    mk(white, 'bandpass', 1500, 1.2, 0.06);
+    bed = { g, stop: () => { const t = a.currentTime; g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0.0001, t, 0.3); setTimeout(() => src.forEach(x => x.stop()), 1500); } };
+    crowdBed.level(0.2);
+  },
+  level(x: number) { if (!bed || !A) return; bed.g.gain.setTargetAtTime(0.03 + x * 0.16, A.currentTime, 0.6); },
+  stop() { bed?.stop(); bed = null; },
+};
+
+// ---------- music: generative lo-fi beat ----------
+const CH: Record<string, number[]> = { M7: [0, 4, 7, 11], m7: [0, 3, 7, 10], m9: [0, 3, 10, 14], M9: [0, 4, 11, 14], d9: [0, 4, 10, 14], m11: [0, 3, 10, 17] };
+const PROGS: [number, string][][] = [
+  [[2, 'm9'], [7, 'd9'], [0, 'M9'], [9, 'm7']],
+  [[5, 'M9'], [4, 'm7'], [2, 'm9'], [0, 'M7']],
+  [[9, 'm9'], [5, 'M7'], [0, 'M9'], [7, 'd9']],
+  [[0, 'M9'], [9, 'm11'], [5, 'M9'], [7, 'd9']],
+  [[4, 'm7'], [9, 'm9'], [2, 'm11'], [7, 'd9']],
+];
+const PENTA = [0, 2, 4, 7, 9];
+const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
+let mus: { timer: number; step: number; next: number; key: number; prog: [number, string][]; bar: number; bus: GainNode } | null = null;
+
+function ep(a: AudioContext, m: number, at: number, v: number, bus: AudioNode) {
+  const f = hz(m), c = osc(a, 'sine', f, at, 2.4), mod = osc(a, 'sine', f, at, 2.4), mg = a.createGain();
+  mg.gain.setValueAtTime(f * 1.8, at); mg.gain.exponentialRampToValueAtTime(f * 0.15, at + 0.9);
+  mod.connect(mg).connect(c.frequency);
+  const tine = osc(a, 'sine', f * 4, at, 0.4); tine.connect(env(a, v * 0.12, 0.002, 0, 0.25, at, bus));
+  c.connect(env(a, v, 0.006, 0.05, 1.9, at, bus, 0.3));
+}
+function tick(a: AudioContext) {
+  if (!mus) return;
+  const spb = 60 / 82 / 4; // 16th at 82 bpm
+  while (mus.next < a.currentTime + 0.15) {
+    const s = mus.step % 16, at = mus.next + (s % 2 ? spb * 0.2 : 0), b = mus.bus;
+    if (s === 0) {
+      mus.bar++;
+      if (mus.bar % 8 === 0) { mus.prog = PROGS[Math.floor(Math.random() * PROGS.length)]; if (Math.random() < 0.4) mus.key = [0, 2, 5, 7, -3, -5][Math.floor(Math.random() * 6)]; }
+    }
+    const [root, q] = mus.prog[mus.bar % 4], drums = mus.bar % 16 < 14 || mus.bar < 2;
+    const base = 48 + ((root + mus.key + 12) % 12);
+    // keys
+    if (s === 0 || (s === 10 && Math.random() < 0.5)) CH[q].forEach((iv, i) => ep(a, base + iv + (i === 0 ? 12 : 0) - (base + iv > 66 ? 12 : 0), at + i * 0.012, s === 0 ? 0.05 : 0.03, b));
+    // bass
+    if (s === 0 || (s === 7 && Math.random() < 0.6) || (s === 10 && Math.random() < 0.4)) {
+      const n = base - 12 + (s === 7 ? 7 : 0), o = osc(a, 'triangle', hz(n), at, 0.6);
+      o.connect(filt(a, 'lowpass', 300)).connect(env(a, 0.16, 0.01, 0.2, 0.25, at, b));
+    }
+    // sparse melody
+    if ((s === 6 || s === 14 || s === 3) && Math.random() < 0.22) ep(a, 72 + ((mus.key + 12) % 12) + PENTA[Math.floor(Math.random() * 5)] - 12 * (Math.random() < 0.5 ? 1 : 0), at, 0.035, b);
+    if (drums) {
+      if (s === 0 || s === 10 || (s === 7 && Math.random() < 0.3)) { const k = osc(a, 'sine', 120, at, 0.4); k.frequency.exponentialRampToValueAtTime(42, at + 0.12); k.connect(env(a, 0.38, 0.003, 0.02, 0.22, at, b)); }
+      if (s === 4 || s === 12) {
+        noise(a, white, at, 0.3).connect(filt(a, 'bandpass', 1900, 0.8)).connect(env(a, 0.1, 0.002, 0.01, 0.16, at, b, 0.5));
+        osc(a, 'triangle', 190, at, 0.15).connect(env(a, 0.06, 0.002, 0, 0.08, at, b));
+      }
+      if (s % 2 === 0 || Math.random() < 0.15) noise(a, white, at, 0.08).connect(filt(a, 'highpass', 7500)).connect(env(a, s % 4 === 2 ? 0.035 : 0.02, 0.001, 0, 0.04 + (s === 14 && Math.random() < 0.3 ? 0.15 : 0), at, b));
+    }
+    // vinyl crackle
+    if (Math.random() < 0.3) noise(a, white, at, 0.01).connect(filt(a, 'highpass', 3000)).connect(env(a, 0.01 + Math.random() * 0.02, 0.0005, 0, 0.006, at, b));
+    mus.step++; mus.next += spb;
+  }
+}
+export const music = {
+  /** start (or keep) the menu music; safe to call often */
+  play() {
+    if (!getSettings().music || mus || inGame > 0) return;
+    const a = init(); if (!a) return;
+    if (a.state === 'suspended') void a.resume();
+    const bus = a.createGain(); bus.gain.value = 1;
+    const lp = filt(a, 'lowpass', 3800); bus.connect(lp).connect(musicBus);
+    musicBus.gain.cancelScheduledValues(a.currentTime); musicBus.gain.setTargetAtTime(0.5, a.currentTime, 1.2);
+    mus = { timer: 0, step: 0, next: a.currentTime + 0.1, key: [0, 2, 5, 7, -3][Math.floor(Math.random() * 5)], prog: PROGS[Math.floor(Math.random() * PROGS.length)], bar: -1, bus };
+    mus.timer = window.setInterval(() => tick(a), 30);
+  },
+  stop() {
+    if (!mus || !A) return;
+    const m = mus; mus = null;
+    musicBus.gain.setTargetAtTime(0.0001, A.currentTime, 0.4);
+    setTimeout(() => { clearInterval(m.timer); m.bus.disconnect(); }, 1500);
+  },
+};
+
+/** Game screens swap the music for the crowd. */
+let inGame = 0;
+export function gameScene(on: boolean) {
+  inGame = Math.max(0, inGame + (on ? 1 : -1));
+  if (on) { music.stop(); crowdBed.start(); } else if (!inGame) { crowdBed.stop(); music.play(); }
+}
+/** Hook up on app start: first touch unlocks audio and starts music; buttons tick. */
+export function initAudio() {
+  window.addEventListener('pointerdown', e => {
+    music.play();
+    if ((e.target as Element)?.closest?.('button')) sfx.tap();
+  }, { capture: true });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { music.stop(); } else music.play(); });
+}

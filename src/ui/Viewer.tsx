@@ -6,7 +6,7 @@ import type { Defense, GameEvent, GameResult, Play, Tactic } from '../sim/types'
 import { BoxScore } from './BoxScore';
 import { drawCourt } from './court';
 import { buildFx } from './fx';
-import { sfx } from './sound';
+import { crowdBed, gameScene, sfx } from './sound';
 
 const SPEEDS = [2, 4, 8, 16];
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -89,16 +89,26 @@ export function Viewer({ game: initial, onExit, coach, clutch, flair }: { game: 
         }
         if (playing && st.ev > lastEv && st.ev - lastEv < 6) for (let i = lastEv + 1; i <= st.ev; i++) {
           const x = game.events[i];
-          if (x.type === 'shot' && x.made) {
-            const close = x.period >= game.config.periods && clockAt(game, x.period, x.t) <= 60 && Math.abs(x.score[0] - x.score[1]) <= 3;
-            const mineSide = (clutch ?? coach)?.side;
-            if (close && (mineSide === undefined || x.team === mineSide)) sfx.crowd(1.4);
-            else if (speed <= 4 && (mineSide === undefined || x.team === mineSide)) sfx.swish();
-            if (flair?.me && x.p === flair.me) {
-              if (flair.sig && x.shot === flair.sig.shot) setPop({ text: flair.sig.name, k: i });
-              else if (close) setPop({ text: 'CLUTCH', k: i });
-            }
-          } else if (x.type === 'final' || (x.type === 'periodEnd' && speed <= 4)) sfx.buzzer();
+          const close = x.period >= game.config.periods && clockAt(game, x.period, x.t) <= 90 && Math.abs(x.score[0] - x.score[1]) <= 4;
+          const home = x.team === 0, slow = speed <= 4;
+          if (x.type === 'shot') {
+            if (x.made) {
+              sfx.swish();
+              if (home && (close || x.pts === 3 || Math.random() < 0.25)) sfx.cheer(close ? 1 : x.pts === 3 ? 0.55 : 0.35);
+              else if (!home && close) sfx.ooh();
+              if (flair?.me && x.p === flair.me) {
+                if (flair.sig && x.shot === flair.sig.shot) { setPop({ text: flair.sig.name, k: i }); sfx.whoosh(); }
+                else if (close) setPop({ text: 'CLUTCH', k: i });
+              }
+            } else if (slow && Math.random() < 0.7) sfx.clank();
+          } else if (x.type === 'ft') { if (x.made && slow) sfx.swish(); }
+          else if (x.type === 'block') { home ? sfx.cheer(0.5) : sfx.ooh(); }
+          else if (x.type === 'steal') { if (home) sfx.cheer(0.4); }
+          else if (x.type === 'foul') sfx.whistle();
+          else if (x.type === 'advance' && slow) { sfx.dribble(); setTimeout(sfx.dribble, 380); if (Math.random() < 0.35) setTimeout(sfx.squeak, 200 + Math.random() * 500); }
+          else if (x.type === 'rebound' && slow && Math.random() < 0.3) sfx.squeak();
+          else if (x.type === 'periodEnd') sfx.buzzer();
+          else if (x.type === 'final') { sfx.buzzer(); if (x.score[0] > x.score[1]) setTimeout(() => sfx.cheer(1), 300); }
         }
         lastEv = st.ev; setEv(st.ev);
       }
@@ -110,6 +120,7 @@ export function Viewer({ game: initial, onExit, coach, clutch, flair }: { game: 
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
   }, [replay, fx, playing, speed, end, game, nums, hlOn, hl, clutch, coach, flair]);
+  useEffect(() => { gameScene(true); return () => gameScene(false); }, []);
   useEffect(() => { if (!pop) return; const t = setTimeout(() => setPop(null), 1600); return () => clearTimeout(t); }, [pop]);
 
   const e = game.events[Math.min(ev, game.events.length - 1)];
@@ -121,6 +132,7 @@ export function Viewer({ game: initial, onExit, coach, clutch, flair }: { game: 
   const sc = shotClockAt(game, ev, gt);
   const left = clockAt(game, e.period, gt), margin = Math.abs(e.score[0] - e.score[1]);
   const crowd = e.period >= periods && left <= 240 && margin <= 8 ? Math.round(Math.min(100, (1 - left / 240) * 55 + (8 - margin) * 6)) : 0;
+  useEffect(() => { crowdBed.level(!playing || done ? 0.08 : 0.25 + crowd / 133); }, [crowd, playing, done]);
   const cur = plan[plan.length - 1] ?? BASE;
   const apply = (x: Partial<Tactic>) => {
     if (!coach || done) return;
@@ -148,7 +160,7 @@ export function Viewer({ game: initial, onExit, coach, clutch, flair }: { game: 
         <div className="team"><b>{e.score[1]}</b>{a.abbr}<span className="dot ring" style={{ borderColor: a.color }} /></div>
       </header>
       <div className="court"><canvas ref={cv} />
-        {hype && <div className="hype" onClick={() => { setHype(false); setPlaying(true); sfx.crowd(2); }}><small>{h.name} vs {a.name}</small><b>{flair!.hype}</b><button className="primary">Tip off</button></div>}
+        {hype && <div className="hype" onClick={() => { setHype(false); setPlaying(true); sfx.stinger(); }}><small>{h.name} vs {a.name}</small><b>{flair!.hype}</b><button className="primary">Tip off</button></div>}
         {pop && <div key={pop.k} className="sigpop">{pop.text}</div>}
         {crowd > 0 && !done && <div className="crowd" title="Crowd"><i style={{ height: `${crowd}%` }} /><small>🔊</small></div>}{cl && <ClutchPrompt g={game} e={game.events[cl.ev]} side={clutch!.side} kind={cl.kind} pick={k => setCl({ ...cl, kind: k })} go={callPlay} skip={() => { setCl(null); setPlaying(true); }} />}</div>
       <div className="controls">
@@ -157,7 +169,7 @@ export function Viewer({ game: initial, onExit, coach, clutch, flair }: { game: 
           {SPEEDS.map(s => <button key={s} className={s === speed ? 'on' : ''} onClick={() => setSpeed(s)}>{s}x</button>)}
         </div>
         <button className={hlOn ? 'primary' : ''} onClick={() => setHlOn(!hlOn)} title="Highlights only">★</button>
-        <button onClick={() => { clSeen.current.n = 99; vt.current = end; }}>End ›</button>
+        <button onClick={() => { if (done) { onExit(game); return; } clSeen.current.n = 99; vt.current = end; }}>{done ? 'Exit ›' : 'End ›'}</button>
       </div>
       <aside className="panel">
         <div className="seg tabs">

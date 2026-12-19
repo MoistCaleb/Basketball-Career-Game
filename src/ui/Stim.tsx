@@ -3,7 +3,7 @@ import type { Career } from '../career/career';
 import { contestResult, drill, funOf, negotiate, popToast } from '../career/career';
 import * as FN from '../career/fun';
 import { HONOR } from '../world/awards';
-import { sfx } from './sound';
+import { gameScene, sfx } from './sound';
 
 /** Numbers that tick up to their value when they first appear. */
 export function CountUp({ to, dec = 0, ms = 700 }: { to: number; dec?: number; ms?: number }) {
@@ -28,7 +28,7 @@ function Confetti() {
 /** Pop-ups queued by the career: level-ups get the full screen, titles get confetti. */
 export function Toasts({ c, bump }: { c: Career; bump: () => void }) {
   const t = c.fun?.toasts?.[0];
-  useEffect(() => { if (!t) return; if (t.k === 'title') sfx.crowd(2); else sfx.chime(); }, [t]);
+  useEffect(() => { if (!t) return; if (t.k === 'title') sfx.fanfare(); else if (t.k === 'level') sfx.levelUp(); else if (t.k === 'sig') sfx.whoosh(); else sfx.chime(); }, [t]);
   if (!t) return null;
   const close = () => { popToast(c); bump(); };
   const big = t.k === 'level' || t.k === 'title';
@@ -70,7 +70,7 @@ export function DrillCard({ c, bump }: { c: Career; bump: () => void }) {
   if (c.job || c.dayKind !== 'train' || c.league.phase === 'done' || funOf(c).drill === c.league.day) return null;
   const n = reps.length, makes = reps.filter(Boolean).length;
   const hit = (q: number) => {
-    const ok = q >= 0.5; ok ? sfx.swish() : sfx.clank();
+    const ok = q >= 0.5; if (kind === 'handle') { sfx.dribble(); if (ok) sfx.squeak(); else sfx.clank(); } else ok ? sfx.swish() : sfx.clank();
     const next = [...reps, ok]; setReps(next);
     if (next.length === 10) setTimeout(() => { drill(c, next.filter(Boolean).length, kind!); setReps([]); setKind(null); bump(); }, 500);
   };
@@ -110,21 +110,22 @@ export function ContestScreen({ c, kind, onClose }: { c: Career; kind: 'three' |
   const [shots, setShots] = useState<number[]>([]);
   const [pick, setPick] = useState<number | null>(null);
   const [done, setDone] = useState(false);
+  useEffect(() => { gameScene(true); return () => gameScene(false); }, []);
   const max = kind === 'three' ? 25 : 3;
   const score = shots.reduce((a, b) => a + b, 0);
   const best = Math.max(...field);
-  const finish = (all: number[]) => { const tot = all.reduce((a, b) => a + b, 0); contestResult(c, kind, tot, field); setDone(true); tot > best ? sfx.crowd(2.2) : sfx.buzzer(); };
+  const finish = (all: number[]) => { const tot = all.reduce((a, b) => a + b, 0); contestResult(c, kind, tot, field); setDone(true); sfx.buzzer(); setTimeout(() => (tot > best ? sfx.fanfare() : sfx.ooh()), 500); };
   const three = (q: number) => {
     const skill = (c.player.r.three - 60) / 200;
     const ok = q + skill >= 0.5, money = shots.length % 5 === 4;
-    ok ? sfx.swish() : sfx.clank();
+    ok ? sfx.swish() : sfx.clank(); if (ok && money) sfx.cheer(0.4);
     const next = [...shots, ok ? (money ? 2 : 1) : 0]; setShots(next);
     if (next.length === max) setTimeout(() => finish(next), 400);
   };
   const dunk = (q: number) => {
     const d = DUNKS[pick!], jump = (c.player.r.spd - 60) / 300;
     const pts = q + jump < 0.25 ? 20 + Math.round(q * 20) : Math.round(d[2] * (0.62 + 0.38 * Math.min(1, q + jump)));
-    pts >= 45 ? sfx.crowd(1.4) : pts > 25 ? sfx.swish() : sfx.clank();
+    sfx.dribble(); setTimeout(() => { pts >= 45 ? sfx.cheer(1) : pts > 30 ? sfx.cheer(0.5) : pts > 25 ? sfx.swish() : (sfx.clank(), sfx.ooh()); }, 250);
     const next = [...shots, pts]; setShots(next); setPick(null);
     if (next.length === max) setTimeout(() => finish(next), 500);
   };

@@ -1,7 +1,7 @@
 /** App-wide preferences (per-device). Career difficulty lives on the career itself. */
-export interface Settings { speed: number; pbp: boolean; sound: boolean }
+export interface Settings { speed: number; pbp: boolean; sound: boolean; music: boolean }
 const KEY = 'bcg-settings';
-const DEF: Settings = { speed: 4, pbp: true, sound: true };
+const DEF: Settings = { speed: 4, pbp: true, sound: true, music: true };
 export function getSettings(): Settings {
   try { return { ...DEF, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { return DEF; }
 }
